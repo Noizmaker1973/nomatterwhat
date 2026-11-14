@@ -305,7 +305,65 @@ function guarantor({ a, sig, sheet }) {
   return ops;
 }
 
-const MAPS = { beantown, hamilton, standard, guarantor };
+// The Fairways: positions come from the label boxes in the PDF itself; each
+// answer starts just after its label, on the label's baseline.
+function fairways({ a, sig, sheet, app }) {
+  const ops = [];
+  const t = (p, x, y, text, w, size = 9) => ops.push({ p, x, y, t: text, w, size });
+  const mark = (x, y, on) => on && ops.push({ p: 1, x, y, mark: true });
+  const L = 288, R = 576; // right edge of the left and right columns' lines
+  const usd = (v) => (money(v) ? '$' + money(v) : '');
+  const nameTel = (n, tel) => [n, tel].filter(Boolean).join(' / ');
+
+  // Resident information
+  t(1, 70, 196, a.name, L - 70);
+  t(1, 112, 212, a.phone, L - 112);
+  mark(40, 223.5, a.phoneType === 'Home'); mark(119.5, 223.5, a.phoneType === 'Mobile'); mark(200.5, 223.5, a.phoneType === 'Work');
+  t(1, 69, 244, a.email, L - 69);
+  t(1, 156, 260, a.license, L - 156);
+  t(1, 103, 276, date(a.dob), L - 103);
+  t(1, 83, 292, a.ssn, L - 83);
+  // Office use (from the agent's deal sheet)
+  t(1, 446, 213, sheet.dateTimeReceived || today(app.createdAt) + ' ' + new Date(app.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }), R - 446);
+  t(1, 421, 229, sheet.apartmentNumber || sheet.unit, R - 421);
+  t(1, 409, 245, date(sheet.leaseStart), R - 409);
+  t(1, 404, 261, date(sheet.leaseEnd), R - 404);
+  t(1, 393, 277, usd(sheet.rent), R - 393);
+  const co = String(a.coResidents || '').replace(/\s*\n\s*/g, ', ');
+  // Two lines: break at the last word that fits on the first.
+  const cut = co.length > 26 ? Math.max(co.lastIndexOf(' ', 26), 0) : co.length;
+  t(1, 454, 293, co.slice(0, cut), R - 454); t(1, 328, 309, co.slice(cut).trim(), R - 328);
+  // Employment
+  t(1, 125, 333, a.employer, L - 125); t(1, 128, 349, a.employerAddress, L - 128);
+  t(1, 123, 381, a.supervisorName, L - 123); t(1, 124, 397, a.supervisorPhone, L - 124); t(1, 121, 413, a.supervisorEmail, L - 121);
+  t(1, 80, 429, a.jobTitle, L - 80); t(1, 112, 445, usd(a.annualIncome), L - 112); t(1, 91, 461, date(a.startDate), L - 91);
+  t(1, 123, 481, a.formEmployer, L - 123); t(1, 128, 497, a.formEmployerAddress, L - 128);
+  t(1, 123, 529, a.formSupervisorName, L - 123); t(1, 124, 545, a.formSupervisorPhone, L - 124); t(1, 121, 561, a.formSupervisorEmail, L - 121);
+  t(1, 80, 577, a.formJobTitle, L - 80); t(1, 112, 593, usd(a.formAnnualIncome), L - 112); t(1, 91, 609, date(a.formStartDate), L - 91);
+  t(1, 40, 640, a.otherIncome, L - 40);
+  mark(241.5, 683.5, yes(a.felony)); mark(282, 683.5, a.felony === 'No');
+  mark(241.5, 705.5, yes(a.evicted)); mark(282, 705.5, a.evicted === 'No');
+  // Residential history
+  t(1, 407, 350, a.curStreet, R - 407); t(1, 328, 366, join(a.curCity, a.curState, a.curZip), R - 328);
+  t(1, 425, 382, a.curDates, R - 425); t(1, 434, 398, nameTel(a.curLandlord, a.curLandlordPhone), R - 434);
+  t(1, 401, 414, a.curLandlordEmail, R - 401); t(1, 412, 430, a.curLandlordAddress, R - 412); t(1, 393, 446, usd(a.curRent), R - 393);
+  t(1, 405, 470, join(a.prevStreet, a.prevCity, a.prevState, a.prevZip), R - 405);
+  t(1, 425, 486, a.prevDates, R - 425); t(1, 434, 502, nameTel(a.prevLandlord, a.prevLandlordPhone), R - 434);
+  t(1, 401, 518, a.prevLandlordEmail, R - 401); t(1, 412, 534, a.prevLandlordAddress, R - 412); t(1, 393, 566, usd(a.prevRent), R - 393);
+  // Emergency contact & pets
+  t(1, 359, 607, a.emergencyName, R - 359); t(1, 389, 623, a.emergencyRelationship, R - 389);
+  t(1, 369, 639, a.emergencyAddress, R - 369); t(1, 400, 655, a.emergencyPhone, R - 400); t(1, 397, 671, a.emergencyEmail, R - 397);
+  mark(529.5, 683.5, yes(a.hasPet)); mark(570, 683.5, a.hasPet === 'No');
+  t(1, 403, 710, a.hasPet === 'Yes' ? a.petType : '', R - 403);
+  // Signatures: the application, and the acknowledgment on page 2.
+  ops.push({ p: 1, x: 135, y: 716, w: 150, h: 19, sig: true });
+  t(1, 353, 736, today(sig.signedAt || app.createdAt), R - 353);
+  ops.push({ p: 2, x: 322, y: 704, w: 170, h: 21, sig: true });
+  t(2, 512, 725, today(sig.signedAt || app.createdAt), 64);
+  return ops;
+}
+
+const MAPS = { beantown, hamilton, standard, fairways, guarantor };
 
 /* ------------------------------- drawing ------------------------------- */
 // The built-in Helvetica only has Western European letters (WinAnsi), so keep

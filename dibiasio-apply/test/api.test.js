@@ -374,3 +374,27 @@ test('a guarantor-only link works like any other application link', async () => 
   const sub = await submit({ dealToken: deal.token, answers: guarantorAnswers(), signature: { typedName: 'Maria Rivera', image: 'data:image/png;base64,iVBORw0KGgo=' }, consents: { terms: true, credit: true, esign: true } });
   assert.equal(sub.status, 200, JSON.stringify(sub.body));
 });
+
+test('The Fairways: applications work like the others, with no guarantor link', async () => {
+  const deal = (await call('/api/deals', { method: 'POST', json: { formType: 'fairways', sheet: { address: '200A E Mountain St', unit: 'B-204', city: 'Worcester', rent: '1675' } } })).body;
+  assert.equal(deal.guarantorLink, '', 'no guarantor option');
+  assert.equal((await call('/api/public/deal/' + deal.token, { auth: false })).body.formType, 'fairways');
+  const answers = {
+    name: 'Riley Renter', phone: '(508) 555-0101', phoneType: 'Mobile', email: 'riley@example.com', dob: '1990-04-12', ssn: '123-45-6789',
+    employer: 'UMass Memorial Health', annualIncome: '60000', curStreet: '22 Pleasant St', curCity: 'Worcester', curState: 'MA', curZip: '01609', curDates: '2021 – present',
+    emergencyName: 'Morgan Renter', emergencyPhone: '(508) 555-0144', felony: 'No', evicted: 'No', hasPet: 'No',
+  };
+  const missing = await submit({ dealToken: deal.token, answers: { ...answers, annualIncome: '' }, signature: { typedName: 'Riley Renter', image: 'data:image/png;base64,iVBORw0KGgo=' }, consents: { terms: true, credit: true, esign: true } });
+  assert.equal(missing.status, 400);
+  const sub = await submit({ dealToken: deal.token, answers, signature: { typedName: 'Riley Renter', image: 'data:image/png;base64,iVBORw0KGgo=' }, consents: { terms: true, credit: true, esign: true } });
+  assert.equal(sub.status, 200, JSON.stringify(sub.body));
+  const full = (await call('/api/deals/' + deal.id)).body;
+  assert.equal(full.guarantorLink, '', 'still none after opening the deal');
+  const a = full.applicants[0];
+  assert.equal(a.monthlyIncome, 5000);
+  assert.equal(a.application.answers.aptAddress, '200A E Mountain St, Unit B-204, Worcester');
+  const pdf = await call('/api/apps/' + a.id + '/original.pdf');
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.body.subarray(0, 4).toString(), '%PDF');
+  assert.equal((await call('/api/deals/' + deal.id + '/package.pdf')).status, 200);
+});

@@ -288,7 +288,7 @@
         <button class="btn secondary" id="cpm">Copy message</button>
         <a class="btn ghost" href="#deal/${deal.id}">Open deal →</a>
       </div>
-      ${deal.formType === 'guarantor' ? '' : '<label class="small" style="display:block;margin-top:14px"><input type="checkbox" id="with-guarantor"> Include the guarantor link (if they\'ll need a guarantor)</label>'}
+      ${deal.formType === 'guarantor' || FORMS[deal.formType].noGuarantor ? '' : '<label class="small" style="display:block;margin-top:14px"><input type="checkbox" id="with-guarantor"> Include the guarantor link (if they\'ll need a guarantor)</label>'}
       </div>`;
     const withGuarantor = document.getElementById('with-guarantor') || { checked: false };
     withGuarantor.onchange = () => {
@@ -356,8 +356,8 @@
             ${deal.guarantorLink && !form.isGuarantor ? `<h3 style="margin-top:18px">Guarantor link</h3><p class="muted small">For a parent or relative guaranteeing the lease. They fill out the guarantor form online, sign it and upload their ID and income, and it's added to this deal.</p>
             <div class="copy-row"><input class="input" readonly value="${esc(deal.guarantorLink)}"><button class="btn secondary small" id="cp-glink">Copy</button></div>
             <div class="chips" style="margin-top:10px"><a class="btn chip" href="${esc(smsLink(guarantorLinkMessage(deal, deal.guarantorLink)))}">💬 Text</a><button class="btn chip" id="em-glink">✉ Email</button></div>` : ''}
-            <h3 style="margin-top:18px">Paper guarantor form</h3><p class="muted small">The blank PDF, if a guarantor would rather print and sign it.</p>
-            <div class="chips"><a class="btn chip" href="${esc(DR.GUARANTOR_URL)}" target="_blank">View</a><button class="btn chip" id="em-guar">✉ Email form</button><button class="btn chip" id="cp-guar">⧉ Copy link</button></div>
+            ${form.noGuarantor ? '' : `<h3 style="margin-top:18px">Paper guarantor form</h3><p class="muted small">The blank PDF, if a guarantor would rather print and sign it.</p>
+            <div class="chips"><a class="btn chip" href="${esc(DR.GUARANTOR_URL)}" target="_blank">View</a><button class="btn chip" id="em-guar">✉ Email form</button><button class="btn chip" id="cp-guar">⧉ Copy link</button></div>`}
           </div>
           <div class="card"><h3>Activity</h3><ul class="activity">${(deal.activity || []).map((a) => '<li><time>' + new Date(a.at).toLocaleString() + ' · ' + esc(a.who) + '</time>' + esc(a.text) + '</li>').join('') || '<li class="muted">Nothing yet.</li>'}</ul></div>
           ${me.role === 'admin' ? '<div class="card"><h3>Delete</h3><p class="muted small">Permanently deletes this deal, its applications and documents.</p><button class="btn danger small" id="del">Delete deal</button></div>' : ''}
@@ -380,8 +380,10 @@
     document.getElementById('assign').onchange = async (e) => { await api('/api/deals/' + id, { method: 'PUT', body: { agentId: e.target.value } }); toast('Agent updated'); renderDeal(id); };
     document.getElementById('cp-link').onclick = () => copy(deal.link);
     document.getElementById('em-link').onclick = () => emailCompose({ subject: linkSubject(deal), text: linkMessage(deal), dealId: deal.id });
-    document.getElementById('em-guar').onclick = () => emailCompose({ subject: 'Guarantor form for your rental application', text: guarantorMessage('', deal.link, deal.guarantorLink), dealId: deal.id, attachGuarantor: true });
-    document.getElementById('cp-guar').onclick = () => copy(guarantorUrl(), 'Guarantor form link');
+    const emGuar = document.getElementById('em-guar') || {};
+    emGuar.onclick = () => emailCompose({ subject: 'Guarantor form for your rental application', text: guarantorMessage('', deal.link, deal.guarantorLink), dealId: deal.id, attachGuarantor: true });
+    const cpGuar = document.getElementById('cp-guar') || {};
+    cpGuar.onclick = () => copy(guarantorUrl(), 'Guarantor form link');
     const cpg = document.getElementById('cp-glink');
     if (cpg) cpg.onclick = () => copy(deal.guarantorLink, 'Guarantor link');
     const emg = document.getElementById('em-glink');
@@ -461,7 +463,7 @@
         <h4 class="section-label">Message applicant</h4>
         <div class="chips">
           <button class="btn chip chip-primary" data-request-docs>📄 Request documents${missing.length ? ' (' + missing.length + ' missing)' : ''}</button>
-          ${a.email ? '<button class="btn chip" data-email-app>✉ Email ' + (form.isGuarantor ? 'guarantor' : 'applicant') + '</button>' + (form.isGuarantor ? '' : '<button class="btn chip" data-email-guar>✉ Send guarantor form</button>') : ''}
+          ${a.email ? '<button class="btn chip" data-email-app>✉ Email ' + (form.isGuarantor ? 'guarantor' : 'applicant') + '</button>' + (form.isGuarantor || form.noGuarantor ? '' : '<button class="btn chip" data-email-guar>✉ Send guarantor form</button>') : ''}
           <button class="btn chip" data-status-link>⧉ Copy upload link</button>
         </div>
 

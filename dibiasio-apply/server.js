@@ -141,13 +141,16 @@ function dealSummary(deal) {
     applicants: store.appsForDeal(deal).map(appSummary),
     link: PUBLIC_URL + '/apply?d=' + deal.token,
     // Guarantors who apply with this link join the same deal.
-    guarantorLink: deal.formType === 'guarantor' ? PUBLIC_URL + '/apply?d=' + deal.token : deal.guarantorToken ? PUBLIC_URL + '/apply?d=' + deal.guarantorToken : '',
+    guarantorLink: deal.formType === 'guarantor' ? PUBLIC_URL + '/apply?d=' + deal.token : deal.guarantorToken && takesGuarantors(deal.formType) ? PUBLIC_URL + '/apply?d=' + deal.guarantorToken : '',
     notes: deal.notes || [],
   };
 }
+// Forms like The Fairways have no guarantor option, so their deals get no guarantor link.
+const takesGuarantors = (formType) => formType !== 'guarantor' && !(FORMS[formType] || {}).noGuarantor;
+
 function newDeal(formType, agentId, sheet) {
   return {
-    id: store.id(), token: store.id(12), guarantorToken: store.id(12), formType, agentId: agentId || null, status: 'New',
+    id: store.id(), token: store.id(12), guarantorToken: takesGuarantors(formType) ? store.id(12) : undefined, formType, agentId: agentId || null, status: 'New',
     sheet: sheet || {}, appIds: [], activity: [], createdAt: new Date().toISOString(),
   };
 }
@@ -492,7 +495,7 @@ app.get('/api/deals/:id', (req, res) => {
   const deal = store.getDeal(req.params.id);
   if (!deal) return res.status(404).json({ error: 'Not found.' });
   // Deals created before guarantor links existed get one now.
-  if (!deal.guarantorToken && deal.formType !== 'guarantor') { deal.guarantorToken = store.id(12); store.saveDeal(deal); }
+  if (!deal.guarantorToken && takesGuarantors(deal.formType)) { deal.guarantorToken = store.id(12); store.saveDeal(deal); }
   const out = dealSummary(deal);
   out.activity = deal.activity || [];
   out.applicants = store.appsForDeal(deal).map((a) => ({

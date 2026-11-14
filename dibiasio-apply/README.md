@@ -12,6 +12,8 @@ a deal sheet, credit-report tracking, and a printable / PDF package for the land
 | `/apply?f=beantown` | Beantown Companies Rental Application (Rev 12/2025) | One application per household, up to 6 members, other-adult signatures |
 | `/apply?f=hamilton` | The Hamilton Company Lease Application + checklist + verification request | One per adult; includes release authorization, student and lead-paint questions, and a 2.5× income check |
 | `/apply?f=standard` | Dibiasio Realty standard rental application | One per adult; for all other landlords |
+| `/apply?f=fairways` | The Fairways (First Realty Management, Worcester) Sec 8 rental application | One per adult; requires a housing packet upload; links the rental criteria before signing; no guarantor option |
+| `/apply?f=guarantor` | Guarantor Form | For a parent or relative guaranteeing a tenant's lease (see below) |
 
 Every question from the original paper forms is captured, regrouped into short
 mobile-friendly steps. The fields are defined in `public/js/forms.js`, so to add or
@@ -62,6 +64,13 @@ documents (ID, pay stubs, tax return, …) into one PDF. Photos (JPEG, PNG, HEIC
 are turned upright and converted to PDF pages; Word documents get a placeholder page. Agents tick
 which uploads to include (a checkbox next to each document); the choice is saved and applies to
 both buttons. Credit reports start unticked. Any photo can also be opened alone as a PDF.
+
+## Applications without guarantors
+
+A form with `noGuarantor: true` in `public/js/forms.js` (The Fairways) has no guarantor anywhere:
+no guarantor upload or "Need a guarantor?" box for applicants, and no guarantor link, paper form or
+"Send guarantor form" button on its deals. The Fairways' original PDF (`templates/fairways.pdf`)
+is filled on both pages: the application and the signed acknowledgment under the rental criteria.
 
 ## Guarantor applications
 

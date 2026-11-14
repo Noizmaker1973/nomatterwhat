@@ -127,11 +127,12 @@
         <h1>${esc(form.title)}</h1>
         <p class="muted">${esc(form.blurb)}</p>
         ${form.separateAdults ? '<div class="notice">Each adult who will live in the apartment fills out their own application. After you submit, you\'ll get a link to share with your roommates or co-applicants.</div>' : ''}
+        ${form.welcomeNote ? '<div class="notice warn">' + esc(form.welcomeNote) + '</div>' : ''}
         <h3>Before you start, have these handy</h3>
         ${checklist()}
         <p class="small muted" style="margin-top:12px">Takes about ${form.minutes} minutes. You can take a photo of documents with your phone when you get to that step.</p>
         <div class="nav-row"><a class="btn secondary" href="/">Choose a different application</a><button class="btn" id="start">Start application</button></div>
-      </div>` + (form.isGuarantor ? '' : DRGuarantor.html());
+      </div>` + (form.isGuarantor || form.noGuarantor ? '' : DRGuarantor.html());
     DRGuarantor.bind($app, guarantorContext);
     document.getElementById('start').onclick = () => go(0);
   }
@@ -275,6 +276,7 @@
     state.otherSigners = others.map((member) => (state.otherSigners.find((s) => s.member === member) || { member, name: '' }));
     body.innerHTML =
       (form.authorization ? '<h3>Authorization to release information</h3><div class="legal">' + esc(form.authorization) + '</div>' : '') +
+      (form.criteria ? '<p class="small">Please review <a href="' + esc(form.criteria.url) + '" target="_blank" rel="noopener">' + esc(form.criteria.label) + '</a> before you sign.</p>' : '') +
       '<h3>Certification</h3><div class="legal">' + esc(form.certification) + '</div>' +
       '<label class="consent"><input type="checkbox" id="c-terms"' + (state.consents.terms ? ' checked' : '') + '><span>I have read the statements above, I agree to them, and everything in this application is true and complete.</span></label>' +
       '<label class="consent"><input type="checkbox" id="c-credit"' + (state.consents.credit ? ' checked' : '') + '><span>I authorize Dibiasio Realty, the landlord/management company, and their screening provider to obtain my consumer credit report' + (form.id === 'beantown' ? ' and a Criminal Offender Record Information (CORI) report' : '') + ' and to verify the information in this application, including with my landlords and employers.</span></label>' +
@@ -396,7 +398,7 @@
         <p style="margin-top:12px"><a href="${esc(res.statusUrl)}">Open my upload page</a></p></div>
       ${form.isGuarantor ? '' : `<div class="card"><h2>Applying with roommates?</h2>
         <p class="muted">${form.separateAdults ? 'Each adult needs to file their own application. ' : ''}Share this link so co-applicants are added to the same apartment application.</p>
-        <div class="copy-row"><input class="input" readonly value="${esc(res.coApplicantUrl)}" id="co-url"><button class="btn secondary" data-copy="co-url">Copy</button></div></div>` + DRGuarantor.html()}`;
+        <div class="copy-row"><input class="input" readonly value="${esc(res.coApplicantUrl)}" id="co-url"><button class="btn secondary" data-copy="co-url">Copy</button></div></div>` + (form.noGuarantor ? '' : DRGuarantor.html())}`;
     DRGuarantor.bind($app, guarantorContext);
     $app.querySelectorAll('[data-copy]').forEach((b) => b.onclick = () => {
       const input = document.getElementById(b.dataset.copy);
