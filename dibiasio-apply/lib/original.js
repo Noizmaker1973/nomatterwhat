@@ -131,6 +131,8 @@ function beantown({ a, sig, sheet, app, otherSigners }) {
     t(4, 200, y, s.name + ' (e-signed)', 205);
     t(4, 441, y, today(sig.signedAt), 56);
   });
+  // Documents go to Dibiasio Realty, not to the printed Beantown leasing address.
+  ops.push({ p: 4, x: 247, y: 748, w: 124, h: 14, replace: 'James@dibiasiorealty.com' });
   return ops;
 }
 
@@ -397,6 +399,7 @@ async function fillOriginal({ formType, app, application, sheet, agent }) {
   if (!map) throw new Error('No original form for ' + formType);
   const doc = await PDFDocument.load(fs.readFileSync(path.join(TEMPLATES, formType + '.pdf')));
   const font = await doc.embedFont(StandardFonts.Helvetica);
+  let formFont = null;
   const pages = doc.getPages();
   const sig = application.signature || {};
   let sigImage = null;
@@ -413,6 +416,12 @@ async function fillOriginal({ formType, app, application, sheet, agent }) {
       const d = 3.6;
       page.drawLine({ start: { x: op.x - d, y: H - op.y - d }, end: { x: op.x + d, y: H - op.y + d }, thickness: 1.4, color: INK });
       page.drawLine({ start: { x: op.x - d, y: H - op.y + d }, end: { x: op.x + d, y: H - op.y - d }, thickness: 1.4, color: INK });
+    } else if (op.replace) {
+      // Swap a piece of the form's own printed text: white out the original, then
+      // print the replacement in the form's typeface (Times, 12pt, black).
+      formFont = formFont || await doc.embedFont(StandardFonts.TimesRoman);
+      page.drawRectangle({ x: op.x - 1, y: H - op.y - 1.5, width: op.w + 2, height: op.h, color: rgb(1, 1, 1) });
+      page.drawText(pdfText(op.replace), { x: op.x, y: H - op.y + 2, size: 12, font: formFont, color: rgb(0, 0, 0) });
     } else if (op.circle) {
       page.drawEllipse({ x: op.x, y: H - op.y, xScale: op.circle[0], yScale: op.circle[1], borderColor: INK, borderWidth: 1 });
     } else if (op.sig) {

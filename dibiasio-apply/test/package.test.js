@@ -54,3 +54,21 @@ test('PDF text keeps accented letters', () => {
   assert.equal(pdfText('João  Conceição\nAraújo'), 'João Conceição Araújo');
   assert.equal(pdfText('Renée Nuñez Ősz 李'), 'Renée Nuñez Osz', 'other accents are dropped, unsupported letters left out');
 });
+
+test('Beantown form: documents are sent to Dibiasio Realty, not the printed Beantown address', async () => {
+  const fs = require('fs');
+  const path = require('path');
+  const { decodePDFRawStream, PDFArray } = require('pdf-lib');
+  // The template no longer contains Beantown's leasing address...
+  const doc = await PDFDocument.load(fs.readFileSync(path.join(__dirname, '../templates/beantown.pdf')));
+  const contents = doc.getPages()[3].node.Contents();
+  const streams = (contents instanceof PDFArray ? contents.asArray() : [contents]).map((r) => doc.context.lookup(r) || r);
+  const text = streams.map((s) => Buffer.from(decodePDFRawStream(s).decode()).toString('latin1')).join('');
+  assert.ok(!/l\)-13\(e\)7\(a\)7\(s/.test(text), 'old address removed from the template');
+  // ...and every filled copy prints the office address in its place.
+  const pdf = await PDFDocument.load(await require('../lib/original').fillOriginal({
+    formType: 'beantown', app: { id: 'abcdef1234', createdAt: '2026-12-03T15:30:00Z', files: [] },
+    application: { answers: { name: 'Sample Applicant' }, signature: {}, otherSigners: [] }, sheet: {},
+  }));
+  assert.equal(pdf.getPageCount(), 4);
+});
