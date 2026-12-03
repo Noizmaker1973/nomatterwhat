@@ -9,7 +9,7 @@ a deal sheet, credit-report tracking, and a printable / PDF package for the land
 
 | Link | Based on | Notes |
 |---|---|---|
-| `/apply?f=beantown` | Beantown Companies Rental Application (Rev 12/2025) | One application per household, up to 6 members, other-adult signatures |
+| `/apply?f=beantown` | Beantown Companies Rental Application (Rev 02-2026) | One application per household, up to 5 members (cars for the first two), one personal reference, emergency contact, other-adult signatures |
 | `/apply?f=hamilton` | The Hamilton Company Lease Application + checklist + verification request | One per adult; includes release authorization, student and lead-paint questions, and a 2.5× income check |
 | `/apply?f=standard` | Dibiasio Realty standard rental application | One per adult; for all other landlords |
 | `/apply?f=fairways` | The Fairways (First Realty Management, Worcester) Sec 8 rental application | One per adult; requires a housing packet upload; links the rental criteria before signing; no guarantor option |

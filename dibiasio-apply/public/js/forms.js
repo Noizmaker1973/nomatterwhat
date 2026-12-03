@@ -12,6 +12,7 @@
  *   w         width on desktop: 'full' (default), 'half', 'third', 'quarter'
  *   req       required
  *   showIf    { k, eq } — only show when another answer in the same scope equals eq
+ *   hideFirst / upTo  in a group: skip the first item / only ask items 0..upTo
  *   deal      property key; prefilled (and locked) from the agent's applicant link
  *   sensitive encrypted like everything else, but never saved to the browser draft
  */
@@ -83,7 +84,7 @@
           intro: 'List everyone who will live in the apartment, starting with yourself.',
           fields: [
             {
-              k: 'members', type: 'group', min: 1, max: 6, label: 'Household members',
+              k: 'members', type: 'group', min: 1, max: 5, label: 'Household members',
               itemLabel: (i) => (i === 0 ? 'Head of household (you)' : 'Household member ' + (i + 1)),
               addLabel: 'Add another person',
               fields: [
@@ -94,13 +95,16 @@
                 half('phone', 'Phone', 'tel'),
                 half('ssn', 'Social Security number', 'ssn', { help: 'Adults only. Leave blank for minors.' }),
                 half('student', 'Full-time student?', 'yesno'),
+                // The paper form has automobile lines for the first two people only.
+                ...[['carMake', 'Car make'], ['carModel', 'Model'], ['carYear', 'Year'], ['carPlate', 'License plate']].map(([k, label], j) =>
+                  f(k, label, 'text', { w: 'quarter', upTo: 1, help: j === 0 ? 'Leave blank if no car.' : '' })),
               ],
             },
           ],
         },
         {
           id: 'references', title: 'References',
-          intro: 'Landlords or housing officials from places you\'ve lived in the last five years. No landlord history? Give two character references (known 1+ year, not related to you).',
+          intro: 'Landlords or housing officials from places you\'ve lived in the last five years. No landlord history? Give a character reference (known 1+ year, not related to you).',
           fields: [
             heading('Present landlord'),
             half('presLandlordName', 'Name', 'text'),
@@ -110,10 +114,10 @@
             half('formLandlordName', 'Name', 'text'),
             half('formLandlordPhone', 'Phone', 'tel'),
             f('formLandlordAddress', 'Address', 'text'),
-            heading('Character references', 'Required if you can\'t provide landlord references.'),
+            heading('Personal reference', 'Required if you can\'t provide landlord references.'),
             {
-              k: 'charRefs', type: 'group', min: 0, max: 2, label: 'Character references',
-              itemLabel: (i) => 'Character reference ' + (i + 1), addLabel: 'Add a character reference',
+              k: 'charRefs', type: 'group', min: 0, max: 1, label: 'Personal reference',
+              itemLabel: () => 'Personal reference', addLabel: 'Add a personal reference',
               fields: [
                 half('name', 'Name', 'text', { req: true }),
                 half('phone', 'Phone', 'tel', { req: true }),
@@ -121,6 +125,10 @@
                 f('howLong', 'How long have you known this person?', 'text', { placeholder: 'e.g. 4 years' }),
               ],
             },
+            heading('Emergency contact'),
+            half('emergencyName', 'Name', 'text', { req: true }),
+            half('emergencyPhone', 'Phone', 'tel', { req: true }),
+            f('emergencyAddress', 'Address', 'text'),
           ],
         },
         {

@@ -26,93 +26,110 @@ const has = (app, docType) => app.files.some((f) => f.docType === docType);
 //   { p, x, y, w, h, sig: true }   the signature image in that box (top-left x, y)
 
 function beantown({ a, sig, sheet, app, otherSigners }) {
+  // Beantown Rental Application, Rev 02-2026. Positions measured from the PDF's
+  // own label and underline boxes.
   const ops = [];
   const t = (p, x, y, text, w) => ops.push({ p, x, y, t: text, w });
   const mark = (p, x, y, on) => on && ops.push({ p, x, y, mark: true });
 
   // Page 1
-  t(1, 101, 174, date(sheet.dateReceived) || today(app.createdAt), 70);
-  t(1, 103, 195, sheet.timeReceived || new Date(app.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }), 70);
-  t(1, 130, 269, a.name, 355);
-  t(1, 133, 293, a.phone, 335);
-  t(1, 77, 317, a.email, 425);
-  t(1, 134, 338, a.curStreet, 160);
-  t(1, 299, 338, a.curCity, 100);
-  t(1, 403, 338, a.curState, 55);
-  t(1, 461, 338, a.curZip, 60);
-  const sizes = { Studio: 76.6, 'One bedroom': 180.6, 'Two bedroom': 286.7, 'Three bedroom': 398.9, 'Four bedroom': 498.1 };
-  if (sizes[a.preferredSize]) mark(1, sizes[a.preferredSize], 413.5, true);
-  mark(1, 205.3, 439.5, yes(a.mobileVoucher));
-  mark(1, 255.7, 439.5, a.mobileVoucher === 'No');
-  t(1, 432, 444, a.housingAuthority, 130);
-  t(1, 164, 470, money(a.currentRent), 75);
-  mark(1, 437.3, 465.5, yes(a.rentIncludesUtilities));
-  mark(1, 478.1, 465.5, a.rentIncludesUtilities === 'No');
-  t(1, 287, 495, a.timeAtAddress, 118);
+  t(1, 101, 166, date(sheet.dateReceived) || today(app.createdAt), 70);
+  t(1, 103, 187, sheet.timeReceived || new Date(app.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }), 70);
+  t(1, 130, 262, a.name, 355);
+  t(1, 133, 286, a.phone, 335);
+  t(1, 77, 310, a.email, 425);
+  t(1, 134, 330, a.curStreet, 160);
+  t(1, 299, 330, a.curCity, 100);
+  t(1, 403, 330, a.curState, 55);
+  t(1, 461, 330, a.curZip, 60);
+  const sizes = { Studio: 76.5, 'One bedroom': 180.6, 'Two bedroom': 286.9, 'Three bedroom': 398.9, 'Four bedroom': 498.5 };
+  if (sizes[a.preferredSize]) mark(1, sizes[a.preferredSize], 404.3, true);
+  mark(1, 205.3, 430.3, yes(a.mobileVoucher));
+  mark(1, 255.9, 430.3, a.mobileVoucher === 'No');
+  t(1, 432, 435, a.housingAuthority, 130);
+  t(1, 164, 461, money(a.currentRent), 75);
+  mark(1, 437.4, 456.3, yes(a.rentIncludesUtilities));
+  mark(1, 478.5, 456.3, a.rentIncludesUtilities === 'No');
+  t(1, 287, 487, a.timeAtAddress, 118);
   const reason = String(a.reasonForMoving || '');
-  t(1, 38, 536, reason.slice(0, 110), 485);
-  t(1, 38, 554, reason.slice(110, 220), 485);
+  const cut = reason.length > 60 ? Math.max(reason.lastIndexOf(' ', 60), 40) : reason.length;
+  t(1, 222, 511, reason.slice(0, cut), 295);
+  t(1, 38, 529.5, reason.slice(cut).trim(), 482);
 
-  // Household: member 1 on page 1, members 2-6 on page 2.
+  // Household: up to 5 people. Person 1 on page 1, people 2-5 on page 2.
+  // `r` is the y of the person's first line (the number / relationship line).
   const members = a.members || [];
-  const member = (m, p, top, withRelationship) => {
+  const member = (m, p, r, withRelationship, withCar) => {
     if (!m) return;
-    if (withRelationship) t(p, 275, top - 3.5, m.relationship, 210);
-    t(p, 132, top + 12.5, m.fullName, 360);
-    t(p, 146, top + 28.5, date(m.dob), 345);
-    t(p, 109, top + 44.5, m.email, 385);
-    t(p, 154, top + 60.5, m.phone, 335);
-    t(p, 101, top + 76.5, m.ssn, 80);
-    mark(p, 185, top + 88.5, yes(m.student));
-    mark(p, 250.6, top + 88.5, m.student === 'No');
+    if (withRelationship) t(p, 258, r - 1.2, m.relationship, 278);
+    t(p, 136, r + 14.5, m.fullName, 400);
+    t(p, 149, r + 30.5, date(m.dob), 385);
+    t(p, 113, r + 46.5, m.email, 420);
+    t(p, 158, r + 62.6, m.phone, 375);
+    t(p, 104, r + 78.6, m.ssn, 75);
+    mark(p, 182.8, r + 89.9, yes(m.student));
+    mark(p, 250.6, r + 89.9, m.student === 'No');
+    if (withCar) {
+      t(p, 208, r + 110.3, m.carMake, 80);
+      t(p, 295, r + 110.3, m.carModel, 80);
+      t(p, 382, r + 110.3, m.carYear, 80);
+      t(p, 469, r + 110.3, m.carPlate, 80);
+    }
   };
-  member(members[0], 1, 650.5, false);
-  [147.1, 272.5, 400.1, 527.6, 655.3].forEach((top, i) => member(members[i + 1], 2, top, true));
+  member(members[0], 1, 602.1, false, true);
+  member(members[1], 2, 141.4, true, true);
+  [294.2, 421.7, 549.3].forEach((r, i) => member(members[i + 2], 2, r, true, false));
 
-  // Page 3: references and employment
-  t(3, 222, 208, a.presLandlordName, 158);
-  t(3, 440, 208, a.presLandlordPhone, 120);
-  t(3, 85, 224, a.presLandlordAddress, 470);
-  t(3, 222, 250, a.formLandlordName, 144);
-  t(3, 429, 250, a.formLandlordPhone, 130);
-  t(3, 85, 266, a.formLandlordAddress, 470);
-  (a.charRefs || []).slice(0, 2).forEach((r, i) => {
-    const dy = i * 71.3;
-    t(3, 196, 380 + dy, r.name, 142);
-    t(3, 403, 380 + dy, r.phone, 150);
-    t(3, 85, 396 + dy, r.address, 470);
-    t(3, 257, 412 + dy, r.howLong, 135);
-  });
-  (a.employment || []).slice(0, 2).forEach((j, i) => {
-    const dy = i * 114.5;
-    t(3, 217, 552 + dy, j.member, 200);
-    t(3, 181, 572 + dy, j.employer, 380);
-    t(3, 112, 593 + dy, j.position, 440);
-    t(3, 176, 613 + dy, money(j.monthlySalary), 120);
-    t(3, 314, 634 + dy, money(j.taxIncome), 70);
-    t(3, 447, 634 + dy, j.taxYear, 57);
+  // Page 3: references, emergency contact, employment
+  t(3, 237, 209.5, a.presLandlordName, 262);
+  t(3, 96, 225.2, a.presLandlordPhone, 92);
+  t(3, 245, 225.2, a.presLandlordAddress, 252);
+  t(3, 224, 267.2, a.formLandlordName, 275);
+  t(3, 98, 283, a.formLandlordPhone, 90);
+  t(3, 245, 283, a.formLandlordAddress, 252);
+  const ref = (a.charRefs || [])[0];
+  if (ref) {
+    t(3, 199, 397.3, ref.name, 252);
+    t(3, 38, 429, ref.phone, 105);
+    t(3, 199, 429, ref.address, 185);
+    t(3, 260, 445, ref.howLong, 75);
+  }
+  t(3, 194, 511.5, a.emergencyName, 140);
+  t(3, 406, 511.5, a.emergencyPhone, 92);
+  t(3, 88, 527.3, a.emergencyAddress, 398);
+  const jobs = a.employment || [];
+  // Job 1 fits on page 3; job 2 starts there and its tax line is at the top of page 4.
+  [[jobs[0], 584.1, 3, 666.8], [jobs[1], 698.4, 4, 128.7]].forEach(([j, y, taxPage, taxY]) => {
+    if (!j) return;
+    t(3, 217, y, j.member, 200);
+    t(3, 184, y + 20.5, j.employer, 300);
+    t(3, 115, y + 41.2, j.position, 170);
+    t(3, 179, y + 62, money(j.monthlySalary), 68);
+    t(taxPage, 317, taxY, money(j.taxIncome), 68);
+    t(taxPage, 443, taxY, j.taxYear, 52);
   });
 
   // Page 4: other income, questions, signatures
-  (a.otherIncome || []).slice(0, 3).forEach((o, i) => {
-    const y = 249 + i * 19;
+  (a.otherIncome || []).slice(0, 2).forEach((o, i) => {
+    const y = 244.3 + i * 18.9;
     t(4, 40, y, o.member, 170);
     t(4, 218, y, o.type, 130);
     t(4, 352, y, '$' + money(o.amount), 80);
     t(4, 460, y, String(o.per || 'per month').replace(/^per /, ''), 57);
   });
-  mark(4, 441, 341, yes(a.felony));
-  mark(4, 472.5, 341, a.felony === 'No');
-  mark(4, 366, 358.9, yes(a.evicted));
-  mark(4, 401.8, 358.9, a.evicted === 'No');
-  mark(4, 150, 376.8, yes(a.hasPet));
-  mark(4, 185.9, 376.8, a.hasPet === 'No');
-  if (a.petDetails) t(4, 214, 381, '(' + a.petDetails + ')', 350);
-  ops.push({ p: 4, x: 190, y: 524, w: 210, h: 22, sig: true });
-  t(4, 437, 545, today(sig.signedAt), 62);
+  mark(4, 441.2, 316.5, yes(a.felony));
+  mark(4, 472.1, 316.5, a.felony === 'No');
+  mark(4, 366.2, 334.3, yes(a.evicted));
+  mark(4, 401.9, 334.3, a.evicted === 'No');
+  mark(4, 150.1, 352.3, yes(a.hasPet));
+  mark(4, 185.8, 352.3, a.hasPet === 'No');
+  if (a.petDetails) t(4, 214, 357, '(' + a.petDetails + ')', 350);
+  ops.push({ p: 4, x: 190, y: 501.5, w: 210, h: 21, sig: true });
+  t(4, 439, 522.3, today(sig.signedAt), 58);
   otherSigners.slice(0, 3).forEach((s, i) => {
-    t(4, 200, 566 + i * 20.7, s.name + ' (e-signed)', 205);
-    t(4, 440, 566 + i * 20.7, today(sig.signedAt), 60);
+    const y = [543.1, 563.6, 584.3][i];
+    t(4, 200, y, s.name + ' (e-signed)', 205);
+    t(4, 441, y, today(sig.signedAt), 56);
   });
   return ops;
 }

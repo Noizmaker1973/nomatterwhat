@@ -274,11 +274,37 @@ test('agent sends an application back; applicant updates and re-signs it', async
   assert.equal((await call('/api/public/edit/' + token, { auth: false })).status, 403);
 });
 
+test('Beantown (Rev 02-2026): emergency contact required, up to 5 people, cars for the first two', async () => {
+  const { FORMS } = require('../public/js/forms');
+  const form = FORMS.beantown;
+  const members = form.steps.find((s) => s.id === 'household').fields[0];
+  assert.equal(members.max, 5);
+  assert.deepEqual(members.fields.filter((f) => f.upTo === 1).map((f) => f.k), ['carMake', 'carModel', 'carYear', 'carPlate']);
+  const deal = (await call('/api/deals', { method: 'POST', json: { formType: 'beantown' } })).body;
+  const answers = {
+    name: 'Ana Lima', phone: '(617) 555-0100', email: 'ana@example.com', curStreet: '3 Elm', curCity: 'Waltham', curState: 'MA', curZip: '02453',
+    preferredSize: 'Two bedroom', mobileVoucher: 'No', felony: 'No', evicted: 'No', hasPet: 'No',
+    members: [{ fullName: 'Ana Lima', dob: '1990-01-01', carMake: 'Toyota', carModel: 'Camry', carYear: '2019', carPlate: '1ABC23' }],
+  };
+  const sig = { typedName: 'Ana Lima', image: 'data:image/png;base64,iVBORw0KGgo=' }, consents = { terms: true, credit: true, esign: true };
+  const missing = await submit({ dealToken: deal.token, answers, signature: sig, consents });
+  assert.equal(missing.status, 400);
+  assert.ok(missing.body.missing.includes('Name') && missing.body.missing.includes('Phone'), JSON.stringify(missing.body.missing));
+  const ok = await submit({ dealToken: deal.token, answers: { ...answers, emergencyName: 'Rui Lima', emergencyPhone: '(617) 555-0199' }, signature: sig, consents });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const app = (await call('/api/deals/' + deal.id)).body.applicants[0];
+  assert.equal(app.application.answers.members[0].carPlate, '1ABC23');
+  const pdf = await call('/api/apps/' + app.id + '/original.pdf');
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.body.subarray(0, 4).toString(), '%PDF');
+});
+
 test('household SSNs are matched back even when members are reordered; agent can cancel', async () => {
   const deal = (await call('/api/deals', { method: 'POST', json: { formType: 'beantown' } })).body;
   const answers = {
     name: 'Ana Lima', phone: '(617) 555-0100', email: 'ana@example.com', curStreet: '3 Elm', curCity: 'Waltham', curState: 'MA', curZip: '02453',
     preferredSize: 'Two bedroom', mobileVoucher: 'No', felony: 'No', evicted: 'No', hasPet: 'No',
+    emergencyName: 'Rui Lima', emergencyPhone: '(617) 555-0199',
     members: [{ fullName: 'Ana Lima', dob: '1990-01-01', ssn: '111-22-3333' }, { fullName: 'Bo Lima', dob: '1991-01-01', ssn: '444-55-6666' }],
   };
   const sub = await submit({ dealToken: deal.token, answers, signature: { typedName: 'Ana Lima', image: 'data:image/png;base64,iVBORw0KGgo=' }, consents: { terms: true, credit: true, esign: true } });

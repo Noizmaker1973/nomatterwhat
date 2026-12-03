@@ -3,6 +3,8 @@
 (function (root) {
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const blank = (v) => v == null || String(v).trim() === '';
+  // Group fields can skip the first item (hideFirst) or apply only up to an index (upTo).
+  const inItem = (f, i) => !(f.hideFirst && i === 0) && !(f.upTo != null && i > f.upTo);
   // A saved SSN shown back as "•••-••-6789" (see /api/public/edit); kept unless retyped.
   const masked = (v) => String(v || '').includes('•');
   const ssnOk = (v) => masked(v) || String(v).replace(/\D/g, '').length === 9;
@@ -79,7 +81,7 @@
           return;
         }
         if (field.type === 'group') return buildGroup(parent, field, sc);
-        if (field.hideFirst && ctx && ctx.index === 0) return;
+        if (ctx && !inItem(field, ctx.index)) return;
 
         const id = 'f' + (++uid);
         const el = document.createElement('div');
@@ -230,7 +232,7 @@
       if (!field.k || (field.showIf && scope[field.showIf.k] !== field.showIf.eq)) return true;
       if (field.type === 'group') {
         const items = scope[field.k] || [];
-        return items.length >= (field.min || 0) && items.every((item, i) => isComplete(field.fields.filter((f) => !(f.hideFirst && i === 0)), item || {}, locked));
+        return items.length >= (field.min || 0) && items.every((item, i) => isComplete(field.fields.filter((f) => inItem(f, i)), item || {}, locked));
       }
       const v = scope[field.k];
       if (field.deal && locked && locked[field.deal]) return true;
@@ -258,7 +260,7 @@
         if (!items.length) { rows += '<dt>' + esc(field.label) + '</dt><dd class="muted">None</dd>'; return; }
         items.forEach((item, i) => {
           out += '<h4 style="margin:14px 0 0">' + esc(field.itemLabel(i)) + '</h4>';
-          out += summaryHtml(field.fields.filter((f) => !(f.hideFirst && i === 0)), item, opts);
+          out += summaryHtml(field.fields.filter((f) => inItem(f, i)), item, opts);
         });
         return;
       }
