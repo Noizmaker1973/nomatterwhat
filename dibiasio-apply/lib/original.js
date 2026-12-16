@@ -382,7 +382,87 @@ function fairways({ a, sig, sheet, app }) {
   return ops;
 }
 
-const MAPS = { beantown, hamilton, standard, fairways, guarantor };
+// JCM "Prospective Tenant Rental Application" (version 2). Each answer sits on
+// its underline, 5pt above the bottom of its label's box; the checkboxes are
+// small images whose centres were read from the page's drawing instructions.
+function jcm({ a, sig, sheet, app }) {
+  const ops = [];
+  const t = (p, x, y, text, w, size = 10) => ops.push({ p, x, y, t: text, w, size });
+  const mark = (p, x, y, on) => on && ops.push({ p, x, y, mark: true });
+  const usd = (v) => (money(v) ? '$' + money(v) : '');
+  // Long text goes in a box over two lines, broken at a word.
+  const box = (p, x, y, text, w, perLine = 105) => {
+    const s = String(text || '').replace(/\s+/g, ' ').trim();
+    const cut = s.length > perLine ? Math.max(s.lastIndexOf(' ', perLine), 60) : s.length;
+    t(p, x, y, s.slice(0, cut), w); t(p, x, y + 15, s.slice(cut).trim(), w);
+  };
+  const place = (p, y, k) => { // an address block: current (p1) or previous (p2)
+    t(p, 85, y, a[k + 'Street'], 385); t(p, 512, y, a[k + 'No'], 72);
+    t(p, 53, y + 24.3, a[k + 'City'], 332); t(p, 450, y + 24.3, a[k + 'State'], 26); t(p, 516, y + 24.3, a[k + 'Zip'], 68);
+    t(p, 85, y + 48.6, a[k + 'Country'] || (a[k + 'Street'] ? 'USA' : ''), 140); t(p, 347, y + 48.6, date(a[k + 'From']), 40, 8); t(p, 501, y + 48.6, usd(a[k + 'Rent']), 105);
+    t(p, 143, y + 72.9, a[k + 'Landlord'], 460);
+    t(p, 214, y + 97.2, a[k + 'LandlordPhone'], 100);
+    t(p, 212, y + 121.5, a[k + 'LandlordEmail'], 392);
+  };
+
+  // Page 1: contact info and current address
+  t(1, 150, 85.4, date(a.moveIn || sheet.moveIn), 200);
+  mark(1, 26.3, 103.9, true); // "I am applying as a tenant"
+  t(1, 150, 231.1, a.firstName, 210); t(1, 473, 231.1, a.middleName, 135);
+  t(1, 110, 255.4, a.lastName, 495);
+  mark(1, 23.8, 277.2, !a.middleName && !!a.firstName); t(1, 432, 279.7, a.suffix, 170);
+  t(1, 122, 304, date(a.dob), 88); t(1, 479, 304, a.ssn, 125);
+  t(1, 141, 328.2, a.license, 220); t(1, 422, 328.2, a.licenseState, 35);
+  t(1, 141, 352.5, a.phone, 104);
+  mark(1, 434.3, 347.3, a.phoneType === 'Mobile'); mark(1, 495.6, 349.2, a.phoneType === 'Home'); mark(1, 563.2, 349.2, a.phoneType === 'Office');
+  t(1, 132, 376.8, a.email, 475);
+  t(1, 262, 401.1, a.phone2, 120);
+  t(1, 20, 450, a.hearAbout, 585);
+  place(1, 571.1, 'cur');
+  box(1, 20, 748, a.curReason, 580);
+
+  // Page 2: previous address, reference, emergency contact, co-applicants
+  place(2, 72.2, 'prev');
+  box(2, 20, 241, a.prevReason, 580, 120);
+  t(2, 172, 290.8, a.refName, 428); t(2, 87, 315.1, a.refAddress, 515);
+  t(2, 118, 339.4, a.refRelationship, 218); t(2, 141, 363.7, a.refPhone, 130);
+  t(2, 176, 436.6, a.emergencyName, 430); t(2, 87, 460.8, a.emergencyAddress, 515);
+  t(2, 123, 485.1, a.emergencyRelationship, 205); t(2, 75, 509.4, a.emergencyPhone, 108);
+  mark(2, 68.8, 626.4, yes(a.coApplicants)); mark(2, 143.3, 625.8, a.coApplicants === 'No');
+  mark(2, 69.5, 700.2, yes(a.adultOccupants)); mark(2, 146.4, 699.0, a.adultOccupants === 'No');
+  if (yes(a.adultOccupants)) { t(2, 130, 728, a.adultNames, 478); t(2, 116, 752.3, a.adultRelationship, 490); }
+
+  // Page 3: minors, pets, income
+  mark(3, 67.6, 68.8, yes(a.minorOccupants)); mark(3, 141.4, 68.2, a.minorOccupants === 'No');
+  if (yes(a.minorOccupants)) { t(3, 179, 96.5, a.minorNames, 428); t(3, 119, 120.8, a.minorRelationship, 488); }
+  mark(3, 115.1, 189.6, yes(a.hasPet));
+  if (yes(a.hasPet)) {
+    t(3, 123, 218, a.petName, 185); t(3, 124, 242.3, a.petType, 322);
+    t(3, 123, 266.5, a.petWeight, 90); t(3, 56, 290.8, a.petAge, 66);
+  }
+  t(3, 147, 412.3, a.employer, 460);
+  t(3, 87, 436.6, a.employerAddress, 520);
+  t(3, 55, 460.8, a.employerCity, 335); t(3, 448, 460.8, a.employerState, 34); t(3, 534, 460.8, a.employerZip, 68);
+  t(3, 87, 485.1, a.employerCountry || (a.employerAddress ? 'USA' : ''), 203);
+  t(3, 218, 509.4, a.employerPhone, 148); t(3, 516, 509.4, usd(a.monthlySalary), 92);
+  t(3, 127, 533.7, a.position, 262); t(3, 516, 533.7, a.yearsWorked, 90);
+  t(3, 157, 558, a.supervisorName, 229); t(3, 518, 558, a.supervisorPhone, 88);
+  t(3, 227, 582.3, a.supervisorEmail, 380);
+  t(3, 152, 679.4, usd(a.otherIncome), 93); t(3, 79, 703.7, a.otherIncomeSource, 528);
+
+  // Page 4: questions (No box above Yes), then signature and date
+  [['felony', 91.4, 116.4, 58.2, 172], ['housingCourt', 238.4, 262.8, 53.8, 316], ['evicted', 359.8, 383.6, 60.1, 435], ['suedBills', 482.5, 505.6, 62.6, 557]]
+    .forEach(([k, noY, yesY, yesX, explainY]) => {
+      const noX = { felony: 56.9, housingCourt: 53.2, evicted: 56.9, suedBills: 53.2 }[k];
+      mark(4, noX, noY, a[k] === 'No'); mark(4, yesX, yesY, yes(a[k]));
+      if (yes(a[k])) t(4, 20, explainY, a[k + 'Explain'], 580);
+    });
+  ops.push({ p: 4, x: 20, y: 639, w: 198, h: 23, sig: true });
+  t(4, 258, 659, today(sig.signedAt || app.createdAt), 60, 9);
+  return ops;
+}
+
+const MAPS = { beantown, hamilton, standard, fairways, jcm, guarantor };
 
 /* ------------------------------- drawing ------------------------------- */
 // The built-in Helvetica only has Western European letters (WinAnsi), so keep

@@ -113,9 +113,12 @@
     return '<ul class="small" style="margin:6px 0 0;padding-left:20px">' + form.documents.map((d) => '<li>' + esc(d.label) + (d.req ? '' : ' <span class="muted">(if applicable)</span>') + '</li>').join('') + '</ul>';
   }
 
+  // Forms differ in how they ask for the name (one field, or first/middle/last).
+  const applicantName = () => (form.applicantName(state.answers) || '').trim();
+
   // Details for the "send the guarantor form" message.
   const guarantorContext = () => ({
-    applicantName: state.answers.name || '',
+    applicantName: applicantName(),
     property: deal && deal.property ? [deal.property.address, deal.property.unit && 'Unit ' + deal.property.unit, deal.property.city].filter(Boolean).join(', ') : '',
     agent: deal && deal.agent,
   });
@@ -281,7 +284,7 @@
       '<label class="consent"><input type="checkbox" id="c-terms"' + (state.consents.terms ? ' checked' : '') + '><span>I have read the statements above, I agree to them, and everything in this application is true and complete.</span></label>' +
       '<label class="consent"><input type="checkbox" id="c-credit"' + (state.consents.credit ? ' checked' : '') + '><span>I authorize Dibiasio Realty, the landlord/management company, and their screening provider to obtain my consumer credit report' + (form.id === 'beantown' ? ' and a Criminal Offender Record Information (CORI) report' : '') + ' and to verify the information in this application, including with my landlords and employers.</span></label>' +
       '<label class="consent"><input type="checkbox" id="c-esign"' + (state.consents.esign ? ' checked' : '') + '><span>I agree to sign this application electronically, and my electronic signature is as valid as a handwritten one.</span></label>' +
-      '<div class="grid" style="margin-top:16px"><div class="fld"><label class="lbl" for="sig-name">Type your full legal name<span class="req">*</span></label><input id="sig-name" autocomplete="name" value="' + esc(state.signature.typedName || state.answers.name || '') + '"></div>' +
+      '<div class="grid" style="margin-top:16px"><div class="fld"><label class="lbl" for="sig-name">Type your full legal name<span class="req">*</span></label><input id="sig-name" autocomplete="name" value="' + esc(state.signature.typedName || applicantName()) + '"></div>' +
       '<div class="fld"><label class="lbl">Sign below with your finger or mouse<span class="req">*</span></label><canvas class="sig-pad" id="sig-pad" aria-label="Signature pad"></canvas><div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px"><span class="help">Date: ' + new Date().toLocaleDateString() + '</span><button type="button" class="btn ghost small" id="sig-clear">Clear signature</button></div></div>' +
       (others.length ? '<div class="section-head"><h3>Other adults on this application</h3><p>Each adult (18+) types their full name to sign.</p></div>' + others.map((m, i) => '<div class="fld half"><label class="lbl" for="os-' + i + '">' + esc(m) + '</label><input id="os-' + i + '" data-os="' + i + '" placeholder="Type full name to sign" value="' + esc(state.otherSigners[i].name) + '"></div>').join('') : '') +
       '</div><div id="sign-error" class="notice bad hidden" style="margin-top:14px"></div>';
@@ -372,7 +375,7 @@
       <div class="card">
         <div class="success-icon">✓</div>
         <h1>Application updated!</h1>
-        <p>Thank you${state.answers.name ? ', ' + esc(state.answers.name.split(' ')[0]) : ''}. Your agent has been notified of your changes.</p>
+        <p>Thank you${applicantName() ? ', ' + esc(applicantName().split(' ')[0]) : ''}. Your agent has been notified of your changes.</p>
         <p class="muted">Confirmation #: <b>${esc(res.confirmation)}</b></p>
         <p><a class="btn secondary" href="${esc(res.statusUrl)}">Go to my application page</a></p>
       </div>`;
@@ -386,7 +389,7 @@
       <div class="card">
         <div class="success-icon">✓</div>
         <h1>Application submitted!</h1>
-        <p>Thank you${state.answers.name ? ', ' + esc(state.answers.name.split(' ')[0]) : ''}. Your agent has been notified and will be in touch about next steps.</p>
+        <p>Thank you${applicantName() ? ', ' + esc(applicantName().split(' ')[0]) : ''}. Your agent has been notified and will be in touch about next steps.</p>
         <p class="muted">Confirmation #: <b>${esc(res.confirmation)}</b></p>
       </div>
       ${credit ? `<div class="card"><h2>Next: complete your credit check</h2>

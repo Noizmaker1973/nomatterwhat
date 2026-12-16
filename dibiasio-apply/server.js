@@ -185,7 +185,9 @@ app.get('/api/public/agent/:id', (req, res) => {
   res.json(auth.publicAgent(agent));
 });
 
-app.post('/api/public/applications', rateLimit(15, 3600e3), upload.any(), (req, res, next) => submitApplication(req, res).catch(next));
+// Submissions per hour from one address (SUBMIT_LIMIT raises it, e.g. for the test suite).
+const SUBMIT_LIMIT = Number(process.env.SUBMIT_LIMIT) || 15;
+app.post('/api/public/applications', rateLimit(SUBMIT_LIMIT, 3600e3), upload.any(), (req, res, next) => submitApplication(req, res).catch(next));
 
 // Express 4 doesn't catch errors thrown in async handlers, so this is wrapped above.
 async function submitApplication(req, res) {
@@ -352,7 +354,7 @@ app.get('/api/public/edit/:token', (req, res) => {
   });
 });
 
-app.post('/api/public/edit/:token', rateLimit(15, 3600e3), upload.any(), (req, res) => {
+app.post('/api/public/edit/:token', rateLimit(SUBMIT_LIMIT, 3600e3), upload.any(), (req, res) => {
   const a = openForEdit(req, res);
   if (!a) return;
   let payload;

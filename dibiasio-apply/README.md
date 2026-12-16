@@ -13,6 +13,7 @@ a deal sheet, credit-report tracking, and a printable / PDF package for the land
 | `/apply?f=hamilton` | The Hamilton Company Lease Application + checklist + verification request | One per adult; includes release authorization, student and lead-paint questions, and a 2.5× income check |
 | `/apply?f=standard` | Dibiasio Realty standard rental application | One per adult; for all other landlords |
 | `/apply?f=fairways` | The Fairways (First Realty Management, Worcester) Sec 8 rental application | One per adult; requires a housing packet upload; links the rental criteria before signing; no guarantor option |
+| `/apply?f=jcm` | JCM Prospective Tenant Rental Application (version 2) | One per adult applicant; first/middle/last name, 5-year residence history, occupants & pets, four court/credit questions; guarantor option |
 | `/apply?f=guarantor` | Guarantor Form | For a parent or relative guaranteeing a tenant's lease (see below) |
 
 Every question from the original paper forms is captured, regrouped into short

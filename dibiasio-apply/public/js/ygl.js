@@ -38,7 +38,7 @@
     const address = { streetNumber: street.number, streetName: street.name, unit: street.unit, city: a.curCity || '', state: a.curState || '', zip: a.curZip || '' };
     const list = formId === 'beantown'
       ? (a.members || []).filter((m) => m.fullName && adult(m.dob)).map((m, i) => ({ who: i === 0 ? 'Head of household' : (m.relationship || 'Household member'), fullName: m.fullName, ssn: m.ssn || '' }))
-      : [{ who: 'Applicant', fullName: a.name, ssn: a.ssn || '' }];
+      : [{ who: 'Applicant', fullName: a.name || [a.firstName, a.lastName, a.suffix].filter(Boolean).join(' '), ssn: a.ssn || '' }];
     return list.map((p) => ({ ...p, ...splitName(p.fullName), ...address }));
   }
 

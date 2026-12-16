@@ -50,3 +50,10 @@ test('Standard: the applicant', () => {
 test('bookmarklet is a javascript: URL', () => {
   assert.match(bookmarklet(), /^javascript:/);
 });
+
+test('Forms with first/last name fields (JCM) give YGL the right name', () => {
+  const [p] = people('jcm', { firstName: 'Riley', middleName: 'Ann', lastName: 'Renter', suffix: 'Jr.', ssn: '111-22-3333', curStreet: '22 Pleasant St', curCity: 'Worcester', curState: 'MA', curZip: '01609' });
+  assert.equal(p.fullName, 'Riley Renter Jr.');
+  assert.equal(p.first, 'Riley');
+  assert.equal(p.last, 'Renter Jr.');
+});

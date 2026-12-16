@@ -43,7 +43,7 @@ function application(extra = {}) {
 before(async () => {
   server = spawn(process.execPath, ['server.js'], {
     cwd: path.join(__dirname, '..'),
-    env: { ...process.env, STORAGE_WARN_PCT: '101', STORAGE_CRITICAL_PCT: '101', PORT: String(PORT), DATA_DIR: dataDir, PUBLIC_URL: BASE, DATA_KEY: 'a'.repeat(64), ADMIN_EMAIL: '', SMTP_URL: '', CREDIT_SCREENING_URL: 'https://screening.example.com/apply' },
+    env: { ...process.env, SUBMIT_LIMIT: '100', STORAGE_WARN_PCT: '101', STORAGE_CRITICAL_PCT: '101', PORT: String(PORT), DATA_DIR: dataDir, PUBLIC_URL: BASE, DATA_KEY: 'a'.repeat(64), ADMIN_EMAIL: '', SMTP_URL: '', CREDIT_SCREENING_URL: 'https://screening.example.com/apply' },
     stdio: 'pipe',
   });
   await new Promise((resolve, reject) => {
@@ -399,6 +399,35 @@ test('a guarantor-only link works like any other application link', async () => 
   assert.equal((await call('/api/public/deal/' + deal.token, { auth: false })).body.formType, 'guarantor');
   const sub = await submit({ dealToken: deal.token, answers: guarantorAnswers(), signature: { typedName: 'Maria Rivera', image: 'data:image/png;base64,iVBORw0KGgo=' }, consents: { terms: true, credit: true, esign: true } });
   assert.equal(sub.status, 200, JSON.stringify(sub.body));
+});
+
+test('JCM: applications work like the others, with a guarantor link and a split name', async () => {
+  const deal = (await call('/api/deals', { method: 'POST', json: { formType: 'jcm', sheet: { address: '9 Elm St', unit: '2', city: 'Worcester', rent: '1800', moveIn: '2027-01-15' } } })).body;
+  assert.match(deal.guarantorLink, /\/apply\?d=/, 'guarantor option kept');
+  const pub = (await call('/api/public/deal/' + deal.token, { auth: false })).body;
+  assert.equal(pub.formType, 'jcm');
+  assert.equal(pub.prefill.moveIn, '2027-01-15');
+  const answers = {
+    firstName: 'Riley', lastName: 'Renter', suffix: 'Jr.', dob: '1990-04-12', ssn: '123-45-6789', phone: '(508) 555-0101', email: 'riley@example.com',
+    curStreet: '22 Pleasant St', curCity: 'Worcester', curState: 'MA', curZip: '01609', curFrom: '2021-06-01',
+    emergencyName: 'Morgan Renter', emergencyPhone: '(508) 555-0144', coApplicants: 'No', adultOccupants: 'No', minorOccupants: 'Yes', hasPet: 'No',
+    employer: 'UMass Memorial Health', monthlySalary: '4800', otherIncome: '600',
+    felony: 'No', housingCourt: 'No', evicted: 'No', suedBills: 'No',
+  };
+  const sig = { typedName: 'Riley Renter Jr.', image: 'data:image/png;base64,iVBORw0KGgo=' }, consents = { terms: true, credit: true, esign: true };
+  const missing = await submit({ dealToken: deal.token, answers, signature: sig, consents });
+  assert.equal(missing.status, 400, 'names & ages required when there are minors');
+  assert.ok(missing.body.missing.some((m) => /name\(s\) & age/.test(m)), JSON.stringify(missing.body.missing));
+  const sub = await submit({ dealToken: deal.token, answers: { ...answers, minorNames: 'Sam (7)' }, signature: sig, consents });
+  assert.equal(sub.status, 200, JSON.stringify(sub.body));
+  const a = (await call('/api/deals/' + deal.id)).body.applicants[0];
+  assert.equal(a.name, 'Riley Renter Jr.');
+  assert.equal(a.monthlyIncome, 5400);
+  assert.equal(a.application.answers.moveIn, '2027-01-15', 'move-in prefilled from the deal');
+  const pdf = await call('/api/apps/' + a.id + '/original.pdf');
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.body.subarray(0, 4).toString(), '%PDF');
+  assert.equal((await call('/api/deals/' + deal.id + '/package.pdf')).status, 200);
 });
 
 test('The Fairways: applications work like the others, with no guarantor link', async () => {
