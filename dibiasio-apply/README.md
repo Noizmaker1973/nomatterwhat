@@ -52,6 +52,36 @@ signs again and resubmits. You get an alert, the card lists exactly which answer
 every earlier signed version stays under *Previous versions*. The link stops working once they
 resubmit, or when you click **Close to changes**.
 
+## Saved applicants: reuse and convert applications
+
+When a family is denied, or a landlord wants their own form, start the next application from
+the one they already completed instead of asking for everything again.
+
+- **Keeping it on file.** Applicants can tick an optional box when they sign: *keep my application
+  and documents on file so my agent can help me apply to other apartments*. If they agree another
+  way (a text, an email), click **They agreed** on their card and write down how. The
+  **Saved applicants** page lists everyone on file with every application they've made.
+  **Remove from saved applicants** turns reuse off (their applications stay on their deals).
+- **⇄ Use for another application** (on an applicant card, or *New application* on Saved
+  applicants): pick the application from the dropdown (Standard, Beantown, Hamilton, JCM, The
+  Fairways) and either *this apartment* (e.g. the landlord wants their own form; no on-file
+  agreement needed) or *another apartment* (on-file agreement needed; enter the new apartment).
+  Their answers are converted to the new form (`lib/profile.js`), and their ID, pay stubs and
+  other uploads are copied (re-encrypted). Credit reports, court-record printouts and signed
+  guarantor forms stay behind.
+- **The applicant signs it.** The new application is a draft. Send them its link (Text / Email /
+  Copy); they see their answers filled in (SSNs show only the last 4 digits), fix anything that
+  changed, answer the questions the new form asks, and sign. Until then the draft can't be
+  printed on the landlord's form or put in a landlord package. Background questions (felony,
+  eviction, court) are only carried over when the new form is the same form; otherwise they
+  answer them fresh.
+- **AppFolio copy sheet**: their details in the order most online applications ask for them
+  (AppFolio and similar), each line with a Copy button, plus their documents. The SSN stays
+  masked unless you click *Show full SSN*, which is logged on the deal. The applicant still
+  fills in and signs the management company's online application themselves.
+
+Only admins, and the agent assigned to the applicant's deal, can use their saved information.
+
 ## Original landlord forms
 
 Each applicant card in the dashboard has a **form (PDF)** button. It prints the applicant's answers,

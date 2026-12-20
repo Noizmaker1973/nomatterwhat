@@ -119,6 +119,10 @@ const store = {
     fs.writeFileSync(path.join(dir, fileId + '.bin'), encrypt(file.buffer), { mode: 0o600 });
     return fileId;
   },
+  // Copy an encrypted document to another application (re-encrypted with a fresh IV).
+  copyFile(fromAppId, fileId, toAppId) {
+    return store.saveFile(toAppId, { buffer: store.readFile(fromAppId, fileId) });
+  },
   readFile: (appId, fileId) => decrypt(fs.readFileSync(path.join(dirs.files, appId, fileId + '.bin'))),
   deleteFile: (appId, fileId) => fs.rmSync(path.join(dirs.files, appId, fileId + '.bin'), { force: true }),
 };

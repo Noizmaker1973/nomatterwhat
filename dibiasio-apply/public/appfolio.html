@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Copy sheet | Dibiasio Realty</title>
+  <link rel="icon" href="/assets/icon.png">
+  <link rel="stylesheet" href="/css/styles.css">
+  <style>
+    body { background: #fff; }
+    .sheet { max-width: 860px; margin: 0 auto; padding: 20px 16px 40px; }
+    .bar-tools { position: sticky; top: 0; background: var(--navy-soft); padding: 10px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; z-index: 5; }
+    section.block { break-inside: avoid-page; margin-bottom: 18px; }
+    section.block h2 { background: var(--navy); color: #fff; padding: 6px 10px; border-radius: 6px; font-size: 1rem; margin-bottom: 4px; }
+    table.copy { width: 100%; border-collapse: collapse; }
+    table.copy td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    table.copy td.l { width: 38%; color: var(--muted); font-size: .9rem; }
+    table.copy td.v { font-weight: 600; word-break: break-word; }
+    table.copy td.c { width: 1%; white-space: nowrap; text-align: right; }
+    .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 10px; z-index: 60; }
+    @media print {
+      .bar-tools, td.c, .no-print { display: none !important; }
+      .sheet { padding: 0; max-width: none; }
+      section.block h2 { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bar-tools">
+    <button class="btn small" id="print">Print / Save as PDF</button>
+    <button class="btn secondary small" id="reveal">Show full SSN</button>
+    <span class="small muted">Tap Copy next to any line, then paste it into the online application.</span>
+  </div>
+  <div class="sheet" id="out"><p class="muted">Loading…</p></div>
+  <div id="toast" class="toast hidden"></div>
+  <script src="/js/forms.js"></script>
+  <script src="/js/render.js"></script>
+  <script src="/js/appfolio.js"></script>
+</body>
+</html>

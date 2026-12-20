@@ -141,6 +141,7 @@
   }
 
   function renderEditWelcome() {
+    if (edit.reuse) return renderReuseWelcome();
     $app.innerHTML = propertyBanner() + `
       <div class="card">
         <span class="step-label">${esc(form.title)}</span>
@@ -149,6 +150,21 @@
         <p class="muted">Your answers are already filled in. Change or add what's needed, upload any missing documents, then sign again and submit.</p>
         <p class="small muted">For your security, Social Security numbers show only the last 4 digits. Leave them as they are to keep them.</p>
         <div class="nav-row"><a class="btn secondary" href="${esc(edit.statusUrl)}">Back to my application page</a><button class="btn" id="start">Start updating</button></div>
+      </div>`;
+    document.getElementById('start').onclick = () => go(0);
+  }
+
+  // A new application pre-filled from one they already completed with us.
+  function renderReuseWelcome() {
+    $app.innerHTML = propertyBanner() + `
+      <div class="card">
+        <span class="step-label">${esc(form.name)}</span>
+        <h1>${esc(form.title)}</h1>
+        <div class="notice">${esc(edit.note || 'Your saved information is already filled in.').replace(/\n/g, '<br>')}</div>
+        <p class="muted">Your answers and documents from your last application with us are filled in, so you don't have to start over. Check each step, change anything that's different now, answer any new questions, then sign and submit.</p>
+        ${form.welcomeNote ? '<div class="notice warn">' + esc(form.welcomeNote) + '</div>' : ''}
+        <p class="small muted">For your security, Social Security numbers show only the last 4 digits. Leave them as they are to keep them.</p>
+        <div class="nav-row"><span></span><button class="btn" id="start">Start</button></div>
       </div>`;
     document.getElementById('start').onclick = () => go(0);
   }
@@ -177,7 +193,7 @@
       '<h1>' + esc(step.title) + '</h1>' + (step.intro ? '<p class="muted">' + esc(step.intro) + '</p>' : '') +
       '<div id="step-error" class="notice bad hidden" role="alert"></div><div id="body"></div><div class="nav-row sticky-nav">' +
       (i > 0 ? '<button class="btn secondary" id="back">Back</button>' : '<span></span>') +
-      (step.kind === 'sign' ? '<button class="btn" id="next">' + (edit ? 'Submit changes' : 'Submit application') + '</button>' : '<button class="btn" id="next">Continue</button>') +
+      (step.kind === 'sign' ? '<button class="btn" id="next">' + (edit && !edit.reuse ? 'Submit changes' : 'Submit application') + '</button>' : '<button class="btn" id="next">Continue</button>') +
       '</div></div>';
     const body = document.getElementById('body');
     controller = null;
@@ -284,12 +300,13 @@
       '<label class="consent"><input type="checkbox" id="c-terms"' + (state.consents.terms ? ' checked' : '') + '><span>I have read the statements above, I agree to them, and everything in this application is true and complete.</span></label>' +
       '<label class="consent"><input type="checkbox" id="c-credit"' + (state.consents.credit ? ' checked' : '') + '><span>I authorize Dibiasio Realty, the landlord/management company, and their screening provider to obtain my consumer credit report' + (form.id === 'beantown' ? ' and a Criminal Offender Record Information (CORI) report' : '') + ' and to verify the information in this application, including with my landlords and employers.</span></label>' +
       '<label class="consent"><input type="checkbox" id="c-esign"' + (state.consents.esign ? ' checked' : '') + '><span>I agree to sign this application electronically, and my electronic signature is as valid as a handwritten one.</span></label>' +
+      '<label class="consent"><input type="checkbox" id="c-keepOnFile"' + (state.consents.keepOnFile ? ' checked' : '') + '><span><b>Optional:</b> Keep my application and documents on file with Dibiasio Realty so my agent can help me apply to other apartments without starting over. I will still check and sign each new application myself, and I can ask to have my information removed at any time.</span></label>' +
       '<div class="grid" style="margin-top:16px"><div class="fld"><label class="lbl" for="sig-name">Type your full legal name<span class="req">*</span></label><input id="sig-name" autocomplete="name" value="' + esc(state.signature.typedName || applicantName()) + '"></div>' +
       '<div class="fld"><label class="lbl">Sign below with your finger or mouse<span class="req">*</span></label><canvas class="sig-pad" id="sig-pad" aria-label="Signature pad"></canvas><div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px"><span class="help">Date: ' + new Date().toLocaleDateString() + '</span><button type="button" class="btn ghost small" id="sig-clear">Clear signature</button></div></div>' +
       (others.length ? '<div class="section-head"><h3>Other adults on this application</h3><p>Each adult (18+) types their full name to sign.</p></div>' + others.map((m, i) => '<div class="fld half"><label class="lbl" for="os-' + i + '">' + esc(m) + '</label><input id="os-' + i + '" data-os="' + i + '" placeholder="Type full name to sign" value="' + esc(state.otherSigners[i].name) + '"></div>').join('') : '') +
       '</div><div id="sign-error" class="notice bad hidden" style="margin-top:14px"></div>';
 
-    ['terms', 'credit', 'esign'].forEach((k) => document.getElementById('c-' + k).onchange = (e) => { state.consents[k] = e.target.checked; });
+    ['terms', 'credit', 'esign', 'keepOnFile'].forEach((k) => document.getElementById('c-' + k).onchange = (e) => { state.consents[k] = e.target.checked; });
     document.getElementById('sig-name').oninput = (e) => { state.signature.typedName = e.target.value; };
     state.signature.typedName = document.getElementById('sig-name').value;
     body.querySelectorAll('[data-os]').forEach((inp) => inp.oninput = () => { state.otherSigners[Number(inp.dataset.os)].name = inp.value; });
@@ -362,7 +379,7 @@
       overlay.classList.add('hidden');
       let body = {};
       try { body = JSON.parse(xhr.responseText); } catch (e) { /* ignore */ }
-      if (xhr.status >= 200 && xhr.status < 300) { if (edit) return renderUpdated(body); clearDraft(); return renderSuccess(body); }
+      if (xhr.status >= 200 && xhr.status < 300) { if (edit && !edit.reuse) return renderUpdated(body); if (edit) return renderSuccess(body); clearDraft(); return renderSuccess(body); }
       signError(esc(body.error || 'We couldn\'t submit your application. Please try again.') + (body.missing ? '<br><span class="small">' + body.missing.map(esc).join(', ') + '</span>' : ''));
     };
     xhr.onerror = () => { overlay.classList.add('hidden'); signError('Connection problem — please check your internet connection and try again. Your answers are still here.'); };

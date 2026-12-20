@@ -54,6 +54,8 @@
     '\n\nUse your private upload link (no login needed): ' + a.statusUrl + ' — ' + me.name;
   const reopenMsg = (a) => 'Hi ' + firstName(a) + ', please update your rental application' + (a.reopened && a.reopened.note ? ': ' + a.reopened.note : '.') +
     '\n\nYour answers are saved. Open this link, make the changes, then sign again and submit: ' + a.editUrl + ' — ' + me.name;
+  const reuseMsg = (a, where) => 'Hi ' + firstName(a) + ', I started your ' + (FORMS[a.formType] || {}).short + ' rental application' + (where ? ' for ' + where : '') +
+    ' with the information you already gave us, so you don\'t have to start over. Please open this link, check everything, update anything that changed, and sign: ' + a.editUrl + ' — ' + me.name;
   const smsLink = (text) => 'sms:?&body=' + encodeURIComponent(text);
   const mailLink = (subject, text, to) => 'mailto:' + encodeURIComponent(to || '') + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(text);
 
@@ -118,11 +120,12 @@
     document.getElementById('nav').classList.remove('hidden');
     renderHealth();
     const [view, arg] = location.hash.replace(/^#/, '').split('/');
-    const current = { new: '#new', agents: '#agents' }[view] || '#';
+    const current = { new: '#new', agents: '#agents', saved: '#saved' }[view] || '#';
     document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('on', a.getAttribute('href') === current));
     try {
       if (view === 'deal' && arg) return await renderDeal(arg);
       if (view === 'new') return renderNew();
+      if (view === 'saved') return await renderSaved();
       if (view === 'agents') return await renderAgents();
       return await renderList();
     } catch (e) {
@@ -213,10 +216,10 @@
           const guarantors = d.applicants.filter((a) => a.formType === 'guarantor' && d.formType !== 'guarantor').length;
           return `<tr data-id="${d.id}">
             <td data-l="Property"><b>${esc(propertyLine(d.sheet) || 'No property yet')}</b>${d.sheet.rent ? '<br><span class="muted small">' + money(d.sheet.rent) + '/mo</span>' : ''}${d.notes.length ? '<span class="note-snippet" title="' + esc(d.notes[0].text.slice(0, 200)) + '">📝 ' + esc(d.notes[0].text) + '</span>' : ''}</td>
-            <td data-l="Applicants">${d.applicants.length ? d.applicants.map((a) => esc(a.name) + (a.formType === 'guarantor' && d.formType !== 'guarantor' ? ' <span class="muted small">(guarantor)</span>' : '')).join('<br>') : '<span class="muted">Waiting for applicant</span>'}</td>
+            <td data-l="Applicants">${d.applicants.length ? d.applicants.map((a) => esc(a.name) + (a.formType === 'guarantor' && d.formType !== 'guarantor' ? ' <span class="muted small">(guarantor)</span>' : '') + (a.draft ? ' <span class="muted small">(waiting to sign)</span>' : '')).join('<br>') : '<span class="muted">Waiting for applicant</span>'}</td>
             <td data-l="Application">${esc(form.short)}${guarantors ? '<br><span class="muted small">+ ' + guarantors + ' guarantor' + (guarantors > 1 ? 's' : '') + '</span>' : ''}</td>
             <td data-l="Docs">${!d.applicants.length ? '—' : missing ? '<span class="pill warn">' + missing + ' missing</span>' : '<span class="pill ok">Complete</span>'}</td>
-            <td data-l="Status">${pill(d.status)}${d.applicants.some((a) => a.reopened) ? ' <span class="pill warn" title="Waiting for the applicant to update their application">Sent back</span>' : ''}</td>
+            <td data-l="Status">${pill(d.status)}${d.applicants.some((a) => a.reopened && !a.draft) ? ' <span class="pill warn" title="Waiting for the applicant to update their application">Sent back</span>' : ''}</td>
             <td data-l="Agent" class="nowrap">${esc(d.agentName)}</td>
             <td data-l="Updated" class="muted small nowrap">${ago(d.updatedAt)}</td><td class="go" aria-hidden="true">›</td></tr>`;
         }).join('')}</tbody></table>`
@@ -323,7 +326,7 @@
           <label class="ctl"><span>Status</span><select class="input" id="status">${STATUSES.map((s) => '<option' + (s === deal.status ? ' selected' : '') + '>' + esc(s) + '</option>').join('')}</select></label>
           <label class="ctl"><span>Agent</span><select class="input" id="assign"><option value="">Unassigned</option>${agents.map((a) => '<option value="' + a.id + '"' + (a.id === deal.agentId ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('')}</select></label>
           <div class="dh-actions"><a class="btn secondary" href="/agent/print?deal=${deal.id}" target="_blank">Print summary</a>
-          ${deal.applicants.length ? '<a class="btn" href="/api/deals/' + deal.id + '/package.pdf" target="_blank" title="Every applicant\'s original form and documents, merged into one PDF for the landlord">📎 Landlord package (PDF)</a>' : ''}</div>
+          ${deal.applicants.some((a) => !a.draft) ? '<a class="btn" href="/api/deals/' + deal.id + '/package.pdf" target="_blank" title="Every applicant\'s original form and documents, merged into one PDF for the landlord">📎 Landlord package (PDF)</a>' : ''}</div>
         </div>
       </div>
       <div class="metrics">
@@ -440,13 +443,14 @@
           <div class="ah-main"><span class="step-label">${label}</span>
             <h2>${esc(a.name)} ${missing.length ? '<span class="pill warn">' + missing.length + ' doc' + (missing.length > 1 ? 's' : '') + ' missing</span>' : '<span class="pill ok">Docs complete</span>'}</h2>
             <div class="ah-contact">${a.email ? '<a href="mailto:' + esc(a.email) + '">' + esc(a.email) + '</a>' : ''}${a.phone ? '<a href="tel:' + esc(a.phone) + '">' + esc(a.phone) + '</a>' : ''}<span>${a.monthlyIncome ? money(a.monthlyIncome) + '/mo income' : 'Income not stated'}</span></div>
-            <div class="muted small">Submitted ${new Date(a.createdAt).toLocaleString()}${a.resubmittedAt ? ' · <b>updated ' + new Date(a.resubmittedAt).toLocaleString() + '</b>' : ''}</div></div>
-          <div class="ah-actions">
+            <div class="muted small">${a.draft ? 'Filled in from saved information ' + new Date(a.draft.at).toLocaleString() + ' by ' + esc(a.draft.by) + ' · <b>not signed yet</b>' : 'Submitted ' + new Date(a.createdAt).toLocaleString()}${a.resubmittedAt ? ' · <b>updated ' + new Date(a.resubmittedAt).toLocaleString() + '</b>' : ''}${a.reusedFrom ? ' · started from their saved ' + esc((FORMS[a.reusedFrom.fromFormType] || {}).short || '') + ' application' : ''}</div></div>
+          <div class="ah-actions">${a.draft ? '<span class="pill warn">Waiting for them to check &amp; sign</span>' : `
             <a class="btn secondary small" href="/api/apps/${a.id}/original.pdf" target="_blank" title="The applicant's answers printed on ${esc(form.name)}'s original form">📄 ${esc(form.short)} form</a>
-            <a class="btn small" href="/api/apps/${a.id}/package.pdf" target="_blank" title="${esc(form.short)} form followed by the applicant's ID, pay stubs and other documents, merged into one PDF">📎 Form + documents</a></div>
+            <a class="btn small" href="/api/apps/${a.id}/package.pdf" target="_blank" title="${esc(form.short)} form followed by the applicant's ID, pay stubs and other documents, merged into one PDF">📎 Form + documents</a>`}</div>
         </div>
 
-        ${reopenHtml(form, a)}
+        ${a.draft ? draftHtml(a) : reopenHtml(form, a)}
+        ${a.draft ? '' : savedHtml(form, a)}
 
         <h4 class="section-label">Documents</h4>
         <ul class="checklist">${docs.map((d) => {
@@ -530,6 +534,18 @@
         toast('Closed to changes');
         renderDeal(deal.id);
       };
+      const dsms = q('[data-draft-sms]');
+      if (dsms) dsms.href = smsLink(reuseMsg(a, propertyLine(deal.sheet)));
+      const dcp = q('[data-draft-copy]');
+      if (dcp) dcp.onclick = () => copy(reuseMsg(a, propertyLine(deal.sheet)), 'Message');
+      const dem = q('[data-draft-email]');
+      if (dem) dem.onclick = () => emailCompose({ to: a.email, subject: 'Your rental application' + (propertyLine(deal.sheet) ? ' – ' + propertyLine(deal.sheet) : ''), text: reuseMsg(a, propertyLine(deal.sheet)), dealId: deal.id });
+      const sv = q('[data-reuse]');
+      if (sv) sv.onclick = () => openReuse(a, deal);
+      const ok = q('[data-onfile-add]');
+      if (ok) ok.onclick = () => markOnFile(a, () => renderDeal(deal.id));
+      const rm = q('[data-onfile-rm]');
+      if (rm) rm.onclick = () => removeOnFile(a, () => renderDeal(deal.id));
       const rcp = q('[data-reopen-copy]');
       if (rcp) rcp.onclick = () => copy(reopenMsg(a), 'Message');
       const rem = q('[data-reopen-email]');
@@ -680,12 +696,137 @@
     };
   }
 
+  /* ------------------ saved applicants: reuse & convert ------------------ */
+  // A draft pre-filled from saved information, waiting for the applicant.
+  function draftHtml(a) {
+    return '<div class="notice warn" style="margin-top:14px"><b>Filled in from ' + esc(firstName(a)) + '\'s saved information.</b> ' +
+      'Their answers and ' + a.files.length + ' document(s) are copied in. Nothing goes to the landlord until they check it and sign. Send them the link:' +
+      (a.reopened && a.reopened.note ? '<br><span class="small">Note they\'ll see: “' + esc(a.reopened.note) + '”</span>' : '') +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' + (a.email ? '<button class="btn small" data-draft-email>Email link</button>' : '') +
+      '<a class="btn ghost small" data-draft-sms href="#">Text link</a><button class="btn ghost small" data-draft-copy>Copy message</button></div></div>';
+  }
+
+  function savedHtml(form, a) {
+    const on = a.onFile;
+    return '<div class="subcard"><div class="subcard-head"><h4>Saved information ' + (on ? '<span class="pill ok">On file</span>' : '<span class="pill">Not on file</span>') + '</h4>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" data-reuse title="Fill in another application with this applicant\'s answers and documents">⇄ Use for another application</button>' +
+      '<a class="btn secondary small" href="/agent/appfolio?app=' + esc(a.id) + '" target="_blank" title="Their details laid out to copy into AppFolio or another online application">AppFolio copy sheet</a></div></div>' +
+      (on ? '<p class="small muted" style="margin:6px 0 0">Agreed ' + new Date(on.at).toLocaleDateString() + ' · ' + esc(on.how) + (on.by !== 'Applicant' ? ' (recorded by ' + esc(on.by) + ')' : '') +
+          ' · <a href="#" data-onfile-rm>Remove from saved applicants</a></p>'
+        : '<p class="small muted" style="margin:6px 0 0">You can convert this to another form for this apartment now. To use it for another apartment, ' + esc(firstName(a)) + ' needs to agree to keep it on file. <a href="#" data-onfile-add>They agreed</a></p>') +
+      '</div>';
+  }
+
+  function markOnFile(a, done) {
+    const how = prompt('How did ' + a.name + ' agree to keep their information on file for other apartments?\n(e.g. "Texted me 12/20: OK to use my info for other places")');
+    if (!how || !how.trim()) return;
+    api('/api/apps/' + a.id + '/on-file', { method: 'POST', body: { how } }).then(() => { toast('Kept on file'); done(); }, (e) => toast(e.message));
+  }
+  function removeOnFile(a, done) {
+    if (!confirm('Remove ' + a.name + ' from saved applicants? Their applications stay on their deals, but you won\'t be able to reuse them for other apartments.')) return;
+    api('/api/apps/' + a.id + '/on-file', { method: 'DELETE' }).then(() => { toast('Removed from saved applicants'); done(); }, (e) => toast(e.message));
+  }
+
+  // Pick the application (dropdown) and the apartment, then create the pre-filled draft.
+  function openReuse(a, deal) {
+    const fromForm = FORMS[a.formType];
+    const choices = Object.values(FORMS).filter((f) => Boolean(f.isGuarantor) === Boolean(fromForm.isGuarantor));
+    const sheet = {};
+    const quick = DEAL_SHEET.filter((f) => ['address', 'unit', 'city', 'bedrooms', 'landlord', 'rent', 'moveIn'].includes(f.k));
+    const here = propertyLine(deal.sheet);
+    const overlay = document.createElement('div');
+    overlay.className = 'overlay';
+    overlay.innerHTML = '<div class="box" style="text-align:left;width:min(640px,100%);max-height:92vh;overflow:auto">' +
+      '<h3 style="margin-top:0">Use ' + esc(a.name) + '\'s information for another application</h3>' +
+      '<p class="small muted">Their answers and documents (ID, pay stubs and so on) are copied into the application you pick. They get a link to check it, change anything that\'s different, and sign. Nothing goes to a landlord until they do.</p>' +
+      '<label class="lbl" for="ru-form">Convert to</label><select class="input" id="ru-form">' +
+        choices.map((f) => '<option value="' + f.id + '">' + esc(f.title) + (f.id === a.formType ? ' (same as now)' : '') + '</option>').join('') + '</select>' +
+      '<h4 style="margin:14px 0 6px">For which apartment?</h4>' +
+      '<label class="consent"><input type="radio" name="ru-where" value="same" checked><span>This apartment' + (here ? ' (' + esc(here) + ')' : '') + ' — e.g. the landlord wants their own form</span></label>' +
+      '<label class="consent"><input type="radio" name="ru-where" value="other"' + (a.onFile ? '' : ' disabled') + '><span>Another apartment' + (a.onFile ? '' : ' <span class="muted small">(they need to agree to keep their information on file first)</span>') + '</span></label>' +
+      '<div id="ru-sheet" class="hidden" style="margin-top:8px"></div>' +
+      '<label class="lbl" for="ru-note" style="display:block;margin-top:12px">Note they\'ll see <span class="muted small">(optional)</span></label>' +
+      '<input class="input" id="ru-note" placeholder="e.g. Please update your pay stubs and current address.">' +
+      '<div id="ru-err" class="notice bad hidden" style="margin-top:10px"></div>' +
+      '<div class="nav-row"><button class="btn secondary" data-cancel>Cancel</button><button class="btn" data-ok>Fill in application</button></div></div>';
+    document.body.appendChild(overlay);
+    const sel = overlay.querySelector('#ru-form');
+    const other = choices.find((f) => f.id !== a.formType);
+    if (other) sel.value = other.id;
+    renderFields(overlay.querySelector('#ru-sheet'), quick, sheet);
+    const where = () => overlay.querySelector('input[name=ru-where]:checked').value;
+    overlay.querySelectorAll('input[name=ru-where]').forEach((r) => r.onchange = () => overlay.querySelector('#ru-sheet').classList.toggle('hidden', where() !== 'other'));
+    overlay.querySelector('[data-cancel]').onclick = () => overlay.remove();
+    overlay.querySelector('[data-ok]').onclick = async (e) => {
+      const err = overlay.querySelector('#ru-err');
+      e.target.disabled = true;
+      try {
+        const r = await api('/api/apps/' + a.id + '/reuse', { method: 'POST', body: { formType: sel.value, sameApartment: where() === 'same', sheet, note: overlay.querySelector('#ru-note').value } });
+        overlay.remove();
+        renderReuseCreated(r.deal, r.app);
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.classList.remove('hidden');
+        e.target.disabled = false;
+      }
+    };
+  }
+
+  function renderReuseCreated(deal, app) {
+    const where = propertyLine(deal.sheet);
+    const msg = reuseMsg(app, where);
+    $app.innerHTML = `<div class="card" style="max-width:720px;margin:0 auto">
+      <div class="success-icon">✓</div>
+      <h1>${esc(FORMS[deal.formType].title)} filled in</h1>
+      <p class="muted">${esc(app.name)}${where ? ' · ' + esc(where) : ''} · ${app.files.length} document(s) copied. Send them this link to check it and sign. It works until they submit.</p>
+      <div class="copy-row"><input class="input" readonly value="${esc(app.editUrl)}"><button class="btn" id="cp">Copy link</button></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+        <a class="btn secondary" href="${esc(smsLink(msg))}">Text it</a>
+        ${app.email ? '<button class="btn secondary" id="em">Email it</button>' : ''}
+        <button class="btn secondary" id="cpm">Copy message</button>
+        <a class="btn ghost" href="#deal/${deal.id}">Open deal →</a>
+      </div></div>`;
+    document.getElementById('cp').onclick = () => copy(app.editUrl);
+    document.getElementById('cpm').onclick = () => copy(msg, 'Message');
+    const em = document.getElementById('em');
+    if (em) em.onclick = () => emailCompose({ to: app.email, subject: 'Your rental application' + (where ? ' – ' + where : ''), text: msg, dealId: deal.id });
+  }
+
+  async function renderSaved() {
+    const people = await api('/api/profiles');
+    const forms = (p) => p.applications;
+    $app.innerHTML = `<div class="page-head"><h1>Saved applicants</h1></div>
+      <p class="muted">People who agreed to keep their application on file. If a landlord says no, start their next application here without asking for everything again. They still check and sign each one.</p>
+      <div class="toolbar"><input class="input" id="sq" placeholder="Search by name, email or phone…"></div>
+      <div id="srows"></div>`;
+    const draw = (q) => {
+      q = (q || '').toLowerCase();
+      const rows = people.filter((p) => !q || [p.name, p.email, p.phone].join(' ').toLowerCase().includes(q));
+      document.getElementById('srows').innerHTML = rows.length ? `<table class="deals"><thead><tr><th>Applicant</th><th>Applications</th><th>On file since</th><th></th></tr></thead><tbody>
+        ${rows.map((p, i) => `<tr>
+          <td data-l="Applicant"><b>${esc(p.name)}</b><br><span class="small muted">${[p.email, p.phone].filter(Boolean).map(esc).join(' · ')}</span></td>
+          <td data-l="Applications">${forms(p).map((x) => '<a href="#deal/' + esc(x.dealId) + '">' + esc((FORMS[x.formType] || {}).short || x.formType) + ' · ' + esc(x.property || 'No property') + '</a> ' + (x.draft ? '<span class="pill warn">Waiting to sign</span>' : pill(x.status))).join('<br>')}</td>
+          <td data-l="On file since" class="small">${new Date(p.onFile.at).toLocaleDateString()}<br><span class="muted">${esc(p.onFile.how)}</span></td>
+          <td>${p.latestAppId ? '<button class="btn small" data-use="' + i + '">⇄ New application</button> <a class="btn ghost small" href="/agent/appfolio?app=' + esc(p.latestAppId) + '" target="_blank">Copy sheet</a>' : ''}</td></tr>`).join('')}
+        </tbody></table>` : '<div class="card empty">' + (people.length ? 'No one matches.' : 'No saved applicants yet. Applicants can tick "keep my application on file" when they sign, or you can mark it on their card once they agree.') + '</div>';
+      document.querySelectorAll('[data-use]').forEach((b) => b.onclick = async () => {
+        const p = rows[Number(b.dataset.use)];
+        const app = p.applications.find((x) => x.appId === p.latestAppId);
+        const deal = await api('/api/deals/' + app.dealId);
+        const a = deal.applicants.find((x) => x.id === p.latestAppId);
+        openReuse(a, deal);
+      });
+    };
+    document.getElementById('sq').oninput = (e) => draw(e.target.value);
+    draw('');
+  }
+
   function fullApplicationHtml(form, app, revealSsn) {
     const a = app.answers || {};
     const sig = app.signature || {};
     return form.steps.map((s) => '<div class="review-section"><h3>' + esc(s.title) + '</h3>' + summaryHtml(s.fields, a, { revealSsn }) + '</div>').join('') +
       '<div class="review-section"><h3>Signature</h3><dl class="kv"><dt>Signed as</dt><dd>' + esc(sig.typedName) + '</dd><dt>Signed at</dt><dd>' + (sig.signedAt ? new Date(sig.signedAt).toLocaleString() : '') + '</dd><dt>IP address</dt><dd>' + esc(sig.ip || '') + '</dd>' +
-      '<dt>Consents</dt><dd>' + ['terms', 'credit', 'esign'].filter((k) => app.consents && app.consents[k]).map((k) => ({ terms: 'Certification', credit: 'Credit/background check', esign: 'E-signature' }[k])).join(', ') + '</dd>' +
+      '<dt>Consents</dt><dd>' + ['terms', 'credit', 'esign', 'keepOnFile'].filter((k) => app.consents && app.consents[k]).map((k) => ({ terms: 'Certification', credit: 'Credit/background check', esign: 'E-signature', keepOnFile: 'Keep on file for other applications' }[k])).join(', ') + '</dd>' +
       ((app.otherSigners || []).length ? '<dt>Other adults</dt><dd>' + app.otherSigners.map((o) => esc(o.member) + ' — signed “' + esc(o.name) + '”').join('<br>') + '</dd>' : '') +
       '</dl>' + (sig.image ? '<img class="sig-img" src="' + esc(sig.image) + '" alt="Signature">' : '') + '</div>';
   }

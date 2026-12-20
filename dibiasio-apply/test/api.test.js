@@ -453,3 +453,97 @@ test('The Fairways: applications work like the others, with no guarantor link', 
   assert.equal(pdf.body.subarray(0, 4).toString(), '%PDF');
   assert.equal((await call('/api/deals/' + deal.id + '/package.pdf')).status, 200);
 });
+
+test('saved applicants: keep on file, convert to another form, reuse for another apartment', async () => {
+  const deal = (await call('/api/deals', { method: 'POST', json: { formType: 'hamilton', sheet: { address: '12 Reuse Rd', unit: '3', city: 'Allston', rent: '2400' } } })).body;
+  const fd = new FormData();
+  fd.append('payload', JSON.stringify(application({ dealToken: deal.token, answers: { ...application().answers, email: 'reuse@example.com', company: 'Acme' }, consents: { terms: true, credit: true, esign: true } })));
+  fd.append('doc_photo_id', new Blob([Buffer.from('%PDF-1.4 id')], { type: 'application/pdf' }), 'license.pdf');
+  fd.append('doc_pay_stubs', new Blob([Buffer.from('stub')], { type: 'application/pdf' }), 'stub.pdf');
+  assert.equal((await call('/api/public/applications', { method: 'POST', body: fd, auth: false })).status, 200);
+  let src = (await call('/api/deals/' + deal.id)).body.applicants[0];
+  assert.equal(src.onFile, null, 'not on file unless they agree');
+  await call('/api/apps/' + src.id + '/files', { method: 'POST', body: (() => { const c = new FormData(); c.append('doc_credit_report', new Blob(['report'], { type: 'application/pdf' }), 'credit.pdf'); return c; })() });
+
+  // Converting to another form for the same apartment works without the on-file agreement.
+  const same = await call('/api/apps/' + src.id + '/reuse', { method: 'POST', json: { formType: 'standard', sameApartment: true } });
+  assert.equal(same.status, 200, JSON.stringify(same.body));
+  assert.equal(same.body.deal.formType, 'standard');
+  assert.equal(same.body.deal.sheet.address, '12 Reuse Rd', 'same apartment');
+  assert.ok(same.body.app.draft);
+  assert.equal(same.body.app.files.length, 2, 'ID and pay stub copied, credit report left behind');
+  assert.equal((await call('/api/apps/' + src.id + '/reuse', { method: 'POST', json: { formType: 'hamilton', sameApartment: true } })).status, 400);
+  assert.equal((await call('/api/apps/' + src.id + '/reuse', { method: 'POST', json: { formType: 'guarantor', sameApartment: true } })).status, 400);
+
+  // Another apartment needs their agreement first.
+  const blocked = await call('/api/apps/' + src.id + '/reuse', { method: 'POST', json: { formType: 'beantown', sheet: { address: '40 Next St' } } });
+  assert.equal(blocked.status, 403);
+  assert.equal((await call('/api/apps/' + src.id + '/on-file', { method: 'POST', json: { how: '' } })).status, 400);
+  src = (await call('/api/apps/' + src.id + '/on-file', { method: 'POST', json: { how: 'Texted OK on 12/20' } })).body;
+  assert.equal(src.onFile.how, 'Texted OK on 12/20');
+  const other = await call('/api/apps/' + src.id + '/reuse', { method: 'POST', json: { formType: 'beantown', sheet: { address: '40 Next St', city: 'Waltham' } } });
+  assert.equal(other.status, 200, JSON.stringify(other.body));
+
+  // The draft can't go to a landlord until the applicant signs.
+  const draft = other.body.app;
+  assert.equal((await call('/api/apps/' + draft.id + '/original.pdf')).status, 409);
+  assert.equal((await call('/api/apps/' + draft.id + '/package.pdf')).status, 409);
+  assert.equal((await call('/api/deals/' + other.body.deal.id + '/package.pdf')).status, 400);
+
+  // The applicant opens it, sees their saved answers (SSN masked), and signs.
+  const token = new URL(draft.editUrl).searchParams.get('u');
+  const edit = (await call('/api/public/edit/' + token, { auth: false })).body;
+  assert.equal(edit.reuse, true);
+  assert.equal(edit.formType, 'beantown');
+  assert.equal(edit.answers.members[0].ssn, '•••-••-6789');
+  assert.equal(edit.answers.presLandlordName, 'Pat Owner');
+  assert.equal(edit.files.length, 2);
+  const signed = await resubmit(token, {
+    answers: { ...edit.answers, mobileVoucher: 'No', preferredSize: 'Two bedroom', felony: 'No', evicted: 'No', hasPet: 'No' },
+    signature: { typedName: 'Jamie Tenant', image: 'data:image/png;base64,iVBORw0KGgo=' },
+    consents: { terms: true, credit: true, esign: true },
+  });
+  assert.equal(signed.status, 200, JSON.stringify(signed.body));
+  assert.ok(signed.body.coApplicantUrl);
+  const full = (await call('/api/deals/' + other.body.deal.id)).body;
+  const a = full.applicants[0];
+  assert.equal(a.draft, null);
+  assert.equal(a.history.length, 0, 'the unsigned draft is not kept as a version');
+  assert.equal(a.reusedFrom.fromAppId, src.id);
+  assert.equal(a.application.answers.members[0].ssn, '123-45-6789', 'stored SSN kept');
+  assert.equal(a.monthlyIncome, 7000);
+  assert.ok(full.activity.some((x) => /signed and submitted/.test(x.text)));
+  assert.equal((await call('/api/apps/' + a.id + '/original.pdf')).status, 200);
+  assert.equal((await call('/api/public/edit/' + token, { auth: false })).status, 403, 'link closes after signing');
+
+  // Saved applicants list, copy sheet (SSN masked unless asked), and removal.
+  const people = (await call('/api/profiles')).body;
+  const person = people.find((p) => p.email === 'reuse@example.com');
+  assert.ok(person);
+  assert.equal(person.applications.length, 3);
+  const sheet = (await call('/api/apps/' + src.id + '/profile')).body;
+  assert.equal(sheet.profile.ssn, '•••-••-6789');
+  assert.equal(sheet.profile.employer, 'Acme');
+  assert.equal((await call('/api/apps/' + src.id + '/profile?reveal=1')).body.profile.ssn, '123-45-6789');
+  assert.equal((await call('/api/apps/' + src.id + '/profile', { auth: false })).status, 401);
+
+  // Another agent can't use applicants on deals that aren't theirs.
+  const admin = cookie;
+  await call('/api/agents', { method: 'POST', json: { name: 'Other Agent', email: 'other@example.com', password: 'another long password', role: 'agent' } });
+  await call('/api/login', { method: 'POST', json: { email: 'other@example.com', password: 'another long password' }, keepCookie: true });
+  assert.equal((await call('/api/apps/' + src.id + '/profile')).status, 403);
+  assert.equal((await call('/api/apps/' + src.id + '/reuse', { method: 'POST', json: { formType: 'standard', sameApartment: true } })).status, 403);
+  assert.ok(!(await call('/api/profiles')).body.some((p) => p.email === 'reuse@example.com'));
+  cookie = admin;
+
+  await call('/api/apps/' + src.id + '/on-file', { method: 'DELETE' });
+  assert.ok(!(await call('/api/profiles')).body.some((p) => p.email === 'reuse@example.com'), 'removed from saved applicants');
+});
+
+test('applicants can agree to keep their application on file when they sign', async () => {
+  const deal = (await call('/api/deals', { method: 'POST', json: { formType: 'hamilton' } })).body;
+  const sub = await submit(application({ dealToken: deal.token, consents: { terms: true, credit: true, esign: true, keepOnFile: true } }));
+  assert.equal(sub.status, 200);
+  const a = (await call('/api/deals/' + deal.id)).body.applicants[0];
+  assert.equal(a.onFile.by, 'Applicant');
+});

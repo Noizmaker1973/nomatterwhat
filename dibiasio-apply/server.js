@@ -8,6 +8,7 @@ const notify = require('./lib/notify');
 const { fillOriginal } = require('./lib/original');
 const { buildPackage, fileAsPdf, inPackage } = require('./lib/package');
 const health = require('./lib/health');
+const profile = require('./lib/profile');
 const { FORMS, STATUSES, dealPrefill } = require('./public/js/forms');
 
 const PORT = process.env.PORT || 5050;
@@ -43,6 +44,7 @@ app.get('/apply', page('apply'));
 app.get('/status', page('status'));
 app.get('/agent', page('agent'));
 app.get('/agent/print', page('print'));
+app.get('/agent/appfolio', page('appfolio'));
 // Scripts and styles revalidate on every load so agents and applicants get
 // updates immediately; images can be cached.
 app.use(express.static(path.join(__dirname, 'public'), {
@@ -129,6 +131,9 @@ function appSummary(appRecord) {
     monthlyIncome: appRecord.summary.monthlyIncome, files: appRecord.files.map((f) => ({ ...f, inPackage: inPackage(f) })), credit: appRecord.credit,
     eviction: appRecord.eviction || { status: 'Not checked', cases: [], notes: '' },
     reopened: appRecord.reopened || null, resubmittedAt: appRecord.resubmittedAt || null, versions: (appRecord.history || []).length + 1,
+    // onFile: the applicant agreed to keep their information for other applications.
+    // draft: pre-filled from a saved profile and waiting for the applicant to review and sign.
+    onFile: appRecord.onFile || null, draft: appRecord.draft || null, reusedFrom: appRecord.reusedFrom || null,
     editUrl: PUBLIC_URL + '/apply?u=' + appRecord.uploadToken,
   };
 }
@@ -235,6 +240,7 @@ async function submitApplication(req, res) {
     files: [],
     credit: { status: 'Not requested' },
   };
+  if (payload.consents.keepOnFile) appRecord.onFile = { at: now, by: 'Applicant', how: 'Ticked "keep my application on file" when signing' };
   attachFiles(appRecord, req.files, 'applicant');
   store.saveApp(appRecord);
 
@@ -344,6 +350,7 @@ app.get('/api/public/edit/:token', (req, res) => {
   const sheet = deal ? deal.sheet : {};
   res.json({
     formType: a.formType,
+    reuse: Boolean(a.draft),
     note: a.reopened.note || '',
     answers: maskAnswers(form.steps.flatMap((st) => st.fields), application.answers || {}),
     files: a.files.filter((x) => x.by === 'applicant').map(({ docType, name, uploadedAt }) => ({ docType, name, uploadedAt })),
@@ -374,8 +381,10 @@ app.post('/api/public/edit/:token', rateLimit(SUBMIT_LIMIT, 3600e3), upload.any(
   if (missing.length) return res.status(400).json({ error: 'Some required information is missing.', missing });
 
   const now = new Date().toISOString();
-  // Keep every signed version, so the agent can see what changed.
-  a.history = (a.history || []).concat([{ answers: a.answers, summary: a.summary, submittedAt: a.resubmittedAt || a.createdAt, replacedAt: now, note: a.reopened.note || '' }]);
+  const wasDraft = Boolean(a.draft);
+  // Keep every signed version, so the agent can see what changed. A pre-filled
+  // draft was never signed, so its first signature is the application itself.
+  if (!wasDraft) a.history = (a.history || []).concat([{ answers: a.answers, summary: a.summary, submittedAt: a.resubmittedAt || a.createdAt, replacedAt: now, note: a.reopened.note || '' }]);
   a.answers = store.sealAnswers({
     answers,
     signature: { typedName: sig.typedName, image: sig.image, signedAt: now, ip: req.ip, userAgent: req.get('user-agent') || '' },
@@ -388,17 +397,32 @@ app.post('/api/public/edit/:token', rateLimit(SUBMIT_LIMIT, 3600e3), upload.any(
     phone: form.applicantPhone(answers) || '',
     monthlyIncome: Math.round(form.income(answers) || 0),
   };
-  a.resubmittedAt = now;
+  if (wasDraft) {
+    a.reusedFrom = { ...a.draft, signedAt: now };
+    a.draft = null;
+    a.createdAt = now;
+  } else {
+    a.resubmittedAt = now;
+  }
   a.reopened = null;
+  if (payload.consents.keepOnFile && !a.onFile) a.onFile = { at: now, by: 'Applicant', how: 'Ticked "keep my application on file" when signing' };
   const added = attachFiles(a, req.files, 'applicant');
   store.saveApp(a);
-  if (deal) {
+  if (deal && wasDraft) {
+    log(deal, a.summary.name, 'Reviewed their saved information, signed and submitted' + (added.length ? ' with ' + added.length + ' new document(s)' : ''));
+    store.saveDeal(deal);
+    notify.newApplication({ deal, appRecord: a, agent: deal.agentId && auth.get(deal.agentId), form, dashboardUrl: PUBLIC_URL + '/agent#deal/' + deal.id }).catch(alertFailed(deal, 'New application from ' + a.summary.name));
+    checkStorage();
+  } else if (deal) {
     log(deal, a.summary.name, 'Updated and re-signed their application' + (added.length ? ' and added ' + added.length + ' document(s)' : ''));
     store.saveDeal(deal);
     notify.updatedApplication({ deal, appRecord: a, agent: deal.agentId && auth.get(deal.agentId), form, dashboardUrl: PUBLIC_URL + '/agent#deal/' + deal.id }).catch(alertFailed(deal, a.summary.name + ' updated their application'));
     checkStorage();
   }
-  res.json({ ok: true, confirmation: a.id.slice(0, 8).toUpperCase(), statusUrl: PUBLIC_URL + '/status?t=' + a.uploadToken });
+  res.json({
+    ok: true, confirmation: a.id.slice(0, 8).toUpperCase(), statusUrl: PUBLIC_URL + '/status?t=' + a.uploadToken,
+    ...(wasDraft && deal ? { coApplicantUrl: PUBLIC_URL + '/apply?d=' + (a.formType === 'guarantor' && deal.guarantorToken ? deal.guarantorToken : deal.token), creditScreeningUrl: CONFIG.creditScreeningUrl } : {}),
+  });
 });
 
 /* ------------------------------ agent API -------------------------------- */
@@ -440,7 +464,7 @@ app.delete('/api/agents/:id', auth.requireAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
-app.use(['/api/deals', '/api/apps', '/api/files', '/api/email', '/api/alerts', '/api/health'], auth.require);
+app.use(['/api/deals', '/api/apps', '/api/profiles', '/api/files', '/api/email', '/api/alerts', '/api/health'], auth.require);
 
 app.get('/api/health', async (req, res) => {
   res.json({ storage: await checkStorage(), failures: health.failures() });
@@ -615,10 +639,169 @@ app.post('/api/apps/:id/files', upload.any(), (req, res) => {
   res.json(appSummary(a));
 });
 
+/* --------------------- saved applicants: reuse & convert --------------------- */
+// An applicant's information can be kept on file (with their agreement) and reused
+// to start another application: on a different form for the same apartment, or for
+// another apartment. The copy is a draft that the applicant opens from their link,
+// checks, and signs themselves; nothing is sent to a landlord until they do.
+// Admins can use every saved applicant; other agents only those on their own deals.
+const canUseProfile = (agent, a) => {
+  if (agent.role === 'admin') return true;
+  const deal = store.getDeal(a.dealId);
+  return Boolean(deal && deal.agentId === agent.id);
+};
+const propertyOf = (deal) => (deal ? [deal.sheet.address, deal.sheet.unit && 'Unit ' + deal.sheet.unit, deal.sheet.city].filter(Boolean).join(', ') : '');
+// One person across applications: by email, or by name and phone when there's no email.
+const personKey = (a) => String(a.summary.email || '').trim().toLowerCase() || String(a.summary.name || '').trim().toLowerCase() + '|' + String(a.summary.phone || '').replace(/\D/g, '');
+
+function appForProfile(req, res) {
+  const a = store.getApp(req.params.id);
+  if (!a) { res.status(404).json({ error: 'Not found.' }); return null; }
+  if (!canUseProfile(req.agent, a)) { res.status(403).json({ error: 'Only the agent on this application, or an admin, can use this applicant\'s saved information.' }); return null; }
+  return a;
+}
+const logOn = (dealId, who, text) => {
+  const deal = dealId && store.getDeal(dealId);
+  if (deal) { log(deal, who, text); store.saveDeal(deal); }
+};
+
+// The agent records the applicant's agreement (e.g. they said yes by text).
+app.post('/api/apps/:id/on-file', (req, res) => {
+  const a = appForProfile(req, res);
+  if (!a) return;
+  const how = String((req.body && req.body.how) || '').trim().slice(0, 500);
+  if (!how) return res.status(400).json({ error: 'Write down how the applicant agreed, for example "Texted me 12/20: OK to keep my info for other apartments".' });
+  a.onFile = { at: new Date().toISOString(), by: req.agent.name, how };
+  store.saveApp(a);
+  logOn(a.dealId, req.agent.name, 'Kept ' + a.summary.name + '\'s information on file: ' + how);
+  res.json(appSummary(a));
+});
+
+// Take a person off file: clears the agreement on every application of theirs.
+// Their applications stay on their deals; only reuse is turned off.
+app.delete('/api/apps/:id/on-file', (req, res) => {
+  const a = appForProfile(req, res);
+  if (!a) return;
+  const key = personKey(a);
+  for (const deal of store.listDeals()) {
+    for (const other of store.appsForDeal(deal)) {
+      if (!other.onFile || personKey(other) !== key || !canUseProfile(req.agent, other)) continue;
+      other.onFile = null;
+      store.saveApp(other);
+      log(deal, req.agent.name, 'Removed ' + other.summary.name + ' from saved applicants');
+      store.saveDeal(deal);
+    }
+  }
+  res.json(appSummary(store.getApp(a.id)));
+});
+
+// Everyone whose information is on file, with every application they've made.
+app.get('/api/profiles', (req, res) => {
+  const people = new Map();
+  for (const deal of store.listDeals()) {
+    for (const a of store.appsForDeal(deal)) {
+      if (!canUseProfile(req.agent, a)) continue;
+      const key = personKey(a);
+      const person = people.get(key) || { name: a.summary.name, email: a.summary.email, phone: a.summary.phone, onFile: null, applications: [] };
+      person.applications.push({
+        appId: a.id, dealId: deal.id, formType: a.formType, property: propertyOf(deal), status: deal.status,
+        submittedAt: a.createdAt, draft: Boolean(a.draft), onFile: Boolean(a.onFile), documents: a.files.length, monthlyIncome: a.summary.monthlyIncome,
+      });
+      if (a.onFile && (!person.onFile || a.onFile.at > person.onFile.at)) person.onFile = a.onFile;
+      people.set(key, person);
+    }
+  }
+  const list = [...people.values()].filter((p) => p.onFile).map((p) => {
+    p.applications.sort((x, y) => y.submittedAt.localeCompare(x.submittedAt));
+    const latest = p.applications.find((x) => !x.draft && x.onFile) || p.applications.find((x) => !x.draft);
+    return { ...p, latestAppId: latest ? latest.appId : null };
+  });
+  res.set('Cache-Control', 'private, no-store');
+  res.json(list.sort((x, y) => String(x.name).localeCompare(String(y.name))));
+});
+
+// Start a new application from a signed one: pick the form and the apartment.
+app.post('/api/apps/:id/reuse', (req, res) => {
+  const a = appForProfile(req, res);
+  if (!a) return;
+  const body = req.body || {};
+  if (a.draft) return res.status(400).json({ error: a.summary.name + ' hasn\'t signed this application yet, so it can\'t be copied.' });
+  const target = FORMS[body.formType];
+  if (!target) return res.status(400).json({ error: 'Choose which application to fill in.' });
+  if (Boolean(FORMS[a.formType].isGuarantor) !== Boolean(target.isGuarantor)) {
+    return res.status(400).json({ error: 'A guarantor\'s information can only go on another guarantor application, and a tenant\'s only on a tenant application.' });
+  }
+  const srcDeal = store.getDeal(a.dealId);
+  const sameApartment = Boolean(body.sameApartment);
+  if (!sameApartment && !a.onFile) {
+    return res.status(403).json({ error: a.summary.name + ' hasn\'t agreed to keep their information on file, so it can\'t be used for another apartment yet. Ask them first, then mark it on their card.' });
+  }
+  if (sameApartment && target.id === a.formType) return res.status(400).json({ error: 'They already have a ' + target.short + ' application for this apartment. Pick a different application.' });
+  const sheet = sameApartment ? JSON.parse(JSON.stringify((srcDeal && srcDeal.sheet) || {})) : (body.sheet && typeof body.sheet === 'object' ? body.sheet : {});
+  const agentId = body.agentId && auth.get(body.agentId) ? body.agentId : (srcDeal && srcDeal.agentId) || req.agent.id;
+  const deal = newDeal(target.id, agentId, sheet);
+
+  const answers = profile.carryAnswers(a.formType, target.id, store.openAnswers(a).answers);
+  const now = new Date().toISOString();
+  const where = propertyOf(deal);
+  const note = String(body.note || '').trim().slice(0, 2000) || (sameApartment
+    ? 'Your information is filled in on the ' + target.title + '. Please check it, add anything missing, and sign.'
+    : 'Your saved information is filled in' + (where ? ' for ' + where : '') + '. Please check it, update anything that changed, and sign.');
+  const draft = {
+    id: store.id(), dealId: deal.id, formType: target.id, uploadToken: store.id(18), createdAt: now,
+    summary: {
+      name: target.applicantName(answers) || a.summary.name,
+      email: target.applicantEmail(answers) || a.summary.email,
+      phone: target.applicantPhone(answers) || a.summary.phone,
+      monthlyIncome: Math.round(target.income(answers) || 0),
+    },
+    answers: store.sealAnswers({ answers, signature: {}, otherSigners: [], consents: {} }),
+    files: [],
+    credit: { status: 'Not requested' },
+    onFile: a.onFile || null,
+    draft: { fromAppId: a.id, fromDealId: a.dealId, fromFormType: a.formType, sameApartment, at: now, by: req.agent.name },
+    reopened: { at: now, by: req.agent.name, note },
+  };
+  // Their ID, pay stubs and the like come along (re-encrypted copies); screening
+  // results and a signed guarantor form belong to the old apartment and stay behind.
+  for (const meta of a.files.filter(profile.reusableFile)) {
+    const fileId = store.copyFile(a.id, meta.id, draft.id);
+    draft.files.push({ id: fileId, docType: profile.docTypeFor(target.id, meta.docType), name: meta.name, size: meta.size, mime: meta.mime, uploadedAt: meta.uploadedAt, by: meta.by, copiedFrom: a.id });
+  }
+  store.saveApp(draft);
+  deal.appIds.push(draft.id);
+  log(deal, req.agent.name, 'Filled in from ' + a.summary.name + '\'s ' + FORMS[a.formType].short + ' application' + (propertyOf(srcDeal) && !sameApartment ? ' for ' + propertyOf(srcDeal) : '') +
+    ' with ' + draft.files.length + ' document(s). Waiting for them to check it and sign.');
+  store.saveDeal(deal);
+  logOn(a.dealId, req.agent.name, 'Copied ' + a.summary.name + '\'s information to a new ' + target.short + ' application' + (sameApartment ? ' for this apartment' : where ? ' for ' + where : ''));
+  checkStorage();
+  res.json({ deal: dealSummary(deal), app: appSummary(draft) });
+});
+
+// One applicant's details in a common layout, for copying into a management
+// company's own online application (AppFolio and similar). SSN stays masked
+// unless the agent asks to see it, which is logged on the deal.
+app.get('/api/apps/:id/profile', (req, res) => {
+  const a = appForProfile(req, res);
+  if (!a) return;
+  const deal = store.getDeal(a.dealId);
+  const p = profile.toProfile(a.formType, store.openAnswers(a).answers);
+  const reveal = req.query.reveal === '1';
+  if (reveal) logOn(a.dealId, req.agent.name, 'Viewed ' + a.summary.name + '\'s full SSN on the copy sheet');
+  else ['ssn', 'itin'].forEach((k) => { if (p[k]) p[k] = maskSecret(p[k]); });
+  res.set('Cache-Control', 'private, no-store');
+  res.json({
+    appId: a.id, dealId: a.dealId, name: a.summary.name, formType: a.formType, property: propertyOf(deal), status: deal ? deal.status : '',
+    draft: Boolean(a.draft), onFile: a.onFile || null, revealed: reveal, profile: p,
+    files: a.files.map(({ id, docType, name, mime }) => ({ id, docType, name, mime })),
+  });
+});
+
 // The applicant's answers printed on the landlord's original paper form.
 app.get('/api/apps/:id/original.pdf', async (req, res, next) => {
   const a = store.getApp(req.params.id);
   if (!a) return res.status(404).send('Not found');
+  if (a.draft) return res.status(409).send(NOT_SIGNED);
   const deal = store.getDeal(a.dealId);
   try {
     const pdf = await fillOriginal({ formType: a.formType, app: a, application: store.openAnswers(a), sheet: deal ? deal.sheet : {}, agent: deal && deal.agentId && auth.get(deal.agentId) });
@@ -627,6 +810,8 @@ app.get('/api/apps/:id/original.pdf', async (req, res, next) => {
     res.send(pdf);
   } catch (e) { next(e); }
 });
+
+const NOT_SIGNED = 'This application is waiting for the applicant to review and sign it.';
 
 // Landlord package: original form(s) followed by every uploaded document, as one PDF.
 function docLabels(forms) {
@@ -660,13 +845,15 @@ app.get('/api/apps/:id/package.pdf', async (req, res, next) => {
   const a = store.getApp(req.params.id);
   const deal = a && store.getDeal(a.dealId);
   if (!deal) return res.status(404).send('Not found');
+  if (a.draft) return res.status(409).send(NOT_SIGNED);
   try { await sendPackage(res, req, deal, [a]); } catch (e) { next(e); }
 });
 app.get('/api/deals/:id/package.pdf', async (req, res, next) => {
   const deal = store.getDeal(req.params.id);
   if (!deal) return res.status(404).send('Not found');
-  const apps = store.appsForDeal(deal);
-  if (!apps.length) return res.status(400).send('No applications yet.');
+  // Pre-filled applications the applicant hasn't signed yet stay out of the package.
+  const apps = store.appsForDeal(deal).filter((a) => !a.draft);
+  if (!apps.length) return res.status(400).send('No signed applications yet.');
   try { await sendPackage(res, req, deal, apps); } catch (e) { next(e); }
 });
 

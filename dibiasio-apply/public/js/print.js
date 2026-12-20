@@ -56,6 +56,8 @@
   fetch('/api/deals/' + encodeURIComponent(dealId)).then(async (r) => {
     if (!r.ok) { out.innerHTML = '<p>Please <a href="/agent">sign in</a> first.</p>'; return; }
     deal = await r.json();
+    // Applications still waiting for the applicant to check and sign stay out of the package.
+    deal.applicants = deal.applicants.filter((a) => !a.draft);
     document.title = 'Application – ' + deal.applicants.map((a) => a.name).join(', ') + ' | Dibiasio Realty';
     draw();
   });
