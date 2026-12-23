@@ -462,7 +462,49 @@ function jcm({ a, sig, sheet, app }) {
   return ops;
 }
 
-const MAPS = { beantown, hamilton, standard, fairways, jcm, guarantor };
+// The Hamilton Company's Guarantor Form: page 1 is their checklist, page 2 the
+// credit information, application terms, signature and the Guaranty. The
+// notary block is left blank: Hamilton requires a notarized signature.
+function hamiltonGuarantor({ a, sig, sheet, app }) {
+  const ops = [];
+  const t = (x, y, text, w, size = 9.5) => ops.push({ p: 2, x, y, t: text, w, size });
+  const ownRent = (y, v) => {
+    if (v === 'Own') ops.push({ p: 2, x: 522.5, y, circle: [12.5, 7] });
+    if (v === 'Rent') ops.push({ p: 2, x: 553.5, y, circle: [16, 7] });
+  };
+  // "(508) 555-0101" → area code inside the printed ( ), the rest after it.
+  const phone = (areaX, restX, y, v, w) => {
+    const d = String(v || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+    if (d.length === 10) { t(areaX, y, d.slice(0, 3), 30); t(restX, y, d.slice(3, 6) + '-' + d.slice(6), w); } else t(restX, y, v, w);
+  };
+  const where = (k) => join(a[k + 'Street'], a[k + 'City'], [a[k + 'State'], a[k + 'Zip']].filter(Boolean).join(' '));
+  const premisesStreet = sheet.address ? join(sheet.address, sheet.city) : a.aptAddress;
+  const unit = sheet.unit || '';
+  const salary = money(a.salary) ? money(a.salary) : '';
+  const other = [money(a.otherIncome) && '$' + money(a.otherIncome) + '/mo', a.otherIncomeSource].filter(Boolean).join(' ');
+
+  t(146, 64, sheet.address ? [premisesStreet, unit && 'Unit ' + unit].filter(Boolean).join(', ') : a.aptAddress, 410);
+  t(73, 87, a.firstName, 192); t(295, 87, a.lastName, 188); t(524, 87, a.middleInitial, 34);
+  t(83, 110, a.tenantName, 475);
+  t(79, 133, date(a.dob), 225); t(383, 133, a.ssn, 175);
+  phone(100, 131, 156, a.homePhone, 135); phone(352, 383, 156, a.workPhone, 175);
+  t(96, 179, where('cur'), 352); ownRent(174.5, a.curOwnRent);
+  t(95, 202, where('prev'), 353); ownRent(197.5, a.prevOwnRent);
+  t(121, 225, a.employer, 255); t(421, 225, a.employerPhone, 137);
+  t(59, 248, a.position, 280); t(384, 248, salary, 100); t(503, 248, String(a.salaryPer || '').replace(/^per /, '').replace('every 2 weeks', '2 weeks'), 55);
+  t(124, 271, a.lengthOfEmployment, 144); t(336, 271, other, 222, 8.5);
+  // Guarantor's signature on the application
+  ops.push({ p: 2, x: 158, y: 442, w: 210, h: 18, sig: true });
+  t(410, 460, today(sig.signedAt || app.createdAt), 140);
+  // The Guaranty
+  t(202, 505, a.relationship, 136); t(354, 505, a.tenantName, 164, 8.5);
+  t(88, 525, sheet.landlord || 'The Hamilton Company', 180, 8.5); t(359, 525, a.tenantName, 160, 8.5);
+  t(131, 535.6, premisesStreet, 209, 8.5); t(350, 535.6, unit, 62, 8.5);
+  ops.push({ p: 2, x: 90, y: 636, w: 200, h: 18, sig: true });
+  return ops;
+}
+
+const MAPS = { beantown, hamilton, standard, fairways, jcm, hamiltonGuarantor, guarantor };
 
 /* ------------------------------- drawing ------------------------------- */
 // The built-in Helvetica only has Western European letters (WinAnsi), so keep

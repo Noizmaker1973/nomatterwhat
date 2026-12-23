@@ -39,6 +39,8 @@
   const GUARANTOR_URL = '/forms/guarantor-form.pdf';
   const GUARANTOR_STEPS = 'Download the form, have your guarantor fill it out and sign it, then upload it here.';
   const DOC_GUARANTOR = { id: 'guarantor', label: 'Guarantor form', help: 'Only if you\'re using a guarantor. ' + GUARANTOR_STEPS, download: GUARANTOR_URL };
+  // The Hamilton Company's own guarantor form, used for Hamilton applications.
+  const HAMILTON_GUARANTOR_URL = '/forms/hamilton-guarantor-form.pdf';
 
   const DOC_ID = { id: 'photo_id', label: 'Photo ID', help: 'Driver\'s license preferred, or passport / state ID. One for every adult. A clear phone photo is fine.', req: true };
 
@@ -207,6 +209,7 @@
       minutes: 12,
       incomeMultiple: 2.5,
       separateAdults: true,
+      guarantorForm: 'hamiltonGuarantor', guarantorPdf: HAMILTON_GUARANTOR_URL,
       steps: [
         {
           id: 'general', title: 'About you',
@@ -288,7 +291,7 @@
         DOC_ID,
         { id: 'pay_stubs', label: 'Two consecutive recent pay stubs', help: 'Dated within the last six weeks. Self-employed: current tax return. Retired: proof of liquid assets of $100,000+. Exchange visitors: J-1 visa.', req: true },
         { id: 'student_verification', label: 'Student verification', help: 'Course schedule or enrollment letter with your name and school, or a valid I-20 for international students.' },
-        { ...DOC_GUARANTOR, help: 'Only if you\'re using a guarantor (Hamilton accepts guarantors for recent graduates within 6 months of graduation). ' + GUARANTOR_STEPS },
+        { ...DOC_GUARANTOR, label: 'Hamilton Guarantor Form', download: HAMILTON_GUARANTOR_URL, help: 'Only if you\'re using a guarantor. Hamilton accepts guarantors for applicants who graduated within the past year; the guarantor must be U.S.-based and have their signature notarized. ' + GUARANTOR_STEPS },
         { id: 'pet_docs', label: 'Pet documents', help: 'Vaccination / license records, if you have pets.' },
       ],
       authorization: 'I hereby authorize all third parties indicated on my application to furnish the information requested to The Hamilton Company and its rental agent. I release all third parties, their officers, agents, and employees from any and all liability associated with such disclosure of the requested information.',
@@ -709,12 +712,83 @@
     },
 
     /* ------------------------------------------------------------------ */
+    // The Hamilton Company's Guarantor Form (credit information + Guaranty).
+    hamiltonGuarantor: {
+      id: 'hamiltonGuarantor',
+      name: 'The Hamilton Company',
+      short: 'Hamilton Guarantor',
+      title: 'Hamilton Guarantor Form',
+      blurb: 'For a guarantor of a Hamilton Company lease. The tenant applies separately.',
+      contact: '39 Brighton Avenue, Allston, MA 02134 · P 617-783-0039',
+      welcomeNote: 'Hamilton accepts guarantors only for applicants who graduated within the past year, and only U.S.-based guarantors. The guarantor must earn at least 4 times the monthly rent. Hamilton also requires the guarantor\'s signature to be notarized: after you submit, your agent will send you the completed form to sign in front of a notary.',
+      minutes: 6,
+      incomeMultiple: 4,
+      isGuarantor: true,
+      steps: [
+        {
+          id: 'guarantor', title: 'About you',
+          intro: 'You are guaranteeing someone else\'s lease. Start with your own details.',
+          fields: [
+            third('firstName', 'First name', 'text', { req: true, autocomplete: 'given-name' }),
+            third('middleInitial', 'Middle initial', 'text', { maxlength: 1 }),
+            third('lastName', 'Last name', 'text', { req: true, autocomplete: 'family-name' }),
+            half('dob', 'Date of birth', 'date', { req: true }),
+            half('ssn', 'Social Security number', 'ssn', { req: true, help: 'Needed for the credit check.' }),
+            half('homePhone', 'Home phone', 'tel', { req: true }),
+            half('workPhone', 'Work phone', 'tel'),
+            f('email', 'Email', 'email', { req: true }),
+            heading('Current address'),
+            ...address('cur', '', true),
+            half('curOwnRent', 'Do you own or rent?', 'radio', { req: true, options: ['Own', 'Rent'] }),
+            heading('Former address', 'Leave blank if you\'ve lived at your current address a long time.'),
+            ...address('prev', '', false),
+            half('prevOwnRent', 'Did you own or rent?', 'radio', { options: ['Own', 'Rent'] }),
+          ],
+        },
+        {
+          id: 'tenant', title: 'The lease you\'re guaranteeing',
+          fields: [
+            f('tenantName', 'Tenant(s) you are guaranteeing', 'text', { req: true, placeholder: 'Full name of each tenant' }),
+            half('relationship', 'Your relationship to the tenant', 'text', { req: true, placeholder: 'e.g. Parent' }),
+            half('aptAddress', 'Apartment address & unit #', 'text', { req: true, deal: 'addressUnit' }),
+          ],
+        },
+        {
+          id: 'income', title: 'Employment & income',
+          intro: 'Hamilton requires a guarantor income of at least 4 times the monthly rent.',
+          fields: [
+            half('employer', 'Employer', 'text', { req: true, placeholder: 'Or "Self-employed" / "Retired"' }),
+            half('employerPhone', 'Employer phone', 'tel'),
+            half('position', 'Position', 'text'),
+            half('lengthOfEmployment', 'Length of employment', 'text', { placeholder: 'e.g. 6 years' }),
+            half('salary', 'Salary (before taxes)', 'money', { req: true }),
+            half('salaryPer', 'Per', 'select', { options: MONEY_PERIODS.slice().reverse(), req: true }),
+            half('otherIncome', 'Other monthly income', 'money'),
+            half('otherIncomeSource', 'Source of other income', 'text'),
+          ],
+        },
+      ],
+      documents: [
+        { ...DOC_ID, help: 'A valid government-issued photo ID. A clear phone photo is fine.' },
+        { id: 'pay_stubs', label: 'Proof of income', help: 'Recent pay stubs, your most recent tax return, or a benefit letter.', req: true },
+        { id: 'other', label: 'Other documents', help: 'Anything else your agent asked for.' },
+      ],
+      certification: 'This is an application form. The applicant must also demonstrate a minimum monthly income equivalent to four times the rent amount to qualify. The applicant understands that all information will be verified and credit bureau reports completed. Until the Landlord has approved the application, no tenancy has been created and you have no rights to this apartment. The rental agent has no power to make any representations as to whether or not this application has been accepted or denied by the Landlord. The undersigned warrants that all statements contained in this application are true, and recognizes that the Landlord will execute a Lease in reliance upon the truthfulness thereof. The rental agent may obtain the credit bureau report described above and will share its contents with the Landlord.\n\nGUARANTY: In consideration of the execution and delivery by the Landlord of a lease to the tenant(s) named in this application, for the premises named in this application, the undersigned Guarantor absolutely and unconditionally guarantees to Landlord, its successors and assigns, the full and prompt payment when due of all rents, charges and additional sums coming due or accruing under said Lease and any and all amendments, extensions and substitution agreements thereto, together with the performance of all covenants and agreements of the Tenant therein contained, and the full and prompt payment of all damages, charges, expenses or attorney\'s fees which are allowed under the Lease that may arise or be incurred by Landlord in consequence of Tenant\'s failure to perform such covenants and agreements. Guarantor waives notice of amendments, extensions and substitution of parties and all defenses which may be available to it as a Guarantor or surety, including but not limited to presentment, demand, notice of dishonor, and protest, and any indulgence granted to Tenant.',
+      dealSheet: [],
+      income: (a) => monthly(a.salary, a.salaryPer) + num(a.otherIncome),
+      applicantName: (a) => [a.firstName, a.middleInitial, a.lastName].filter(Boolean).join(' '),
+      applicantEmail: (a) => a.email,
+      applicantPhone: (a) => a.homePhone,
+    },
+
+    /* ------------------------------------------------------------------ */
     // The landlord's Guarantor Form, filled out online by the guarantor.
     guarantor: {
       id: 'guarantor',
       name: 'Guarantor',
       short: 'Guarantor',
       title: 'Guarantor Application',
+      label: 'Guarantor Form',
       blurb: 'For a parent, relative or other person who agrees to guarantee a tenant\'s lease. The tenant applies separately.',
       contact: '',
       minutes: 6,
@@ -845,7 +919,7 @@
     };
   }
 
-  const api = { FORMS, DEAL_SHEET, STATUSES, STATES, GUARANTOR_URL, num, monthly, dealPrefill };
+  const api = { FORMS, DEAL_SHEET, STATUSES, STATES, GUARANTOR_URL, HAMILTON_GUARANTOR_URL, num, monthly, dealPrefill };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DR = api;
 })(this);

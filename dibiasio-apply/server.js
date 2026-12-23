@@ -140,27 +140,48 @@ function dealSummary(deal) {
     createdAt: deal.createdAt, updatedAt: deal.updatedAt,
     applicants: store.appsForDeal(deal).map(appSummary),
     link: PUBLIC_URL + '/apply?d=' + deal.token,
-    // Guarantors who apply with this link join the same deal.
-    guarantorLink: deal.formType === 'guarantor' ? PUBLIC_URL + '/apply?d=' + deal.token : deal.guarantorToken && takesGuarantors(deal.formType) ? PUBLIC_URL + '/apply?d=' + deal.guarantorToken : '',
+    // Guarantors who apply with these links join the same deal: the general
+    // Guarantor Form, and the Hamilton Guarantor Form.
+    guarantorLink: guarantorLink(deal, 'guarantor'),
+    hamiltonGuarantorLink: guarantorLink(deal, 'hamiltonGuarantor'),
     notes: deal.notes || [],
   };
 }
-// Forms like The Fairways have no guarantor option, so their deals get no guarantor link.
-const takesGuarantors = (formType) => formType !== 'guarantor' && !(FORMS[formType] || {}).noGuarantor;
-
-function newDeal(formType, agentId, sheet) {
-  return {
-    id: store.id(), token: store.id(12), guarantorToken: takesGuarantors(formType) ? store.id(12) : undefined, formType, agentId: agentId || null, status: 'New',
-    sheet: sheet || {}, appIds: [], activity: [], createdAt: new Date().toISOString(),
-  };
+// Each guarantor form has its own link (token) on a deal.
+const GUARANTOR_TOKENS = { guarantor: 'guarantorToken', hamiltonGuarantor: 'hamiltonGuarantorToken' };
+// Forms like The Fairways have no guarantor option, so their deals get no guarantor links.
+const takesGuarantors = (formType) => !(FORMS[formType] || {}).isGuarantor && !(FORMS[formType] || {}).noGuarantor;
+function guarantorLink(deal, gForm) {
+  if (deal.formType === gForm) return PUBLIC_URL + '/apply?d=' + deal.token;
+  const token = deal[GUARANTOR_TOKENS[gForm]];
+  return token && takesGuarantors(deal.formType) ? PUBLIC_URL + '/apply?d=' + token : '';
+}
+// Deals created before a guarantor form existed get its link when next opened.
+function ensureGuarantorTokens(deal) {
+  if (!takesGuarantors(deal.formType)) return false;
+  let changed = false;
+  Object.values(GUARANTOR_TOKENS).forEach((k) => { if (!deal[k]) { deal[k] = store.id(12); changed = true; } });
+  return changed;
 }
 
-// An applicant link is either the deal's own link or its guarantor link.
+function newDeal(formType, agentId, sheet) {
+  const deal = {
+    id: store.id(), token: store.id(12), formType, agentId: agentId || null, status: 'New',
+    sheet: sheet || {}, appIds: [], activity: [], createdAt: new Date().toISOString(),
+  };
+  ensureGuarantorTokens(deal);
+  return deal;
+}
+
+// An applicant link is either the deal's own link or one of its guarantor links.
 function dealForLink(token) {
   const deal = store.findDealByToken(token);
   if (deal) return { deal, formType: deal.formType };
-  const g = store.findDealByGuarantorToken(token);
-  return g ? { deal: g, formType: 'guarantor' } : { deal: null };
+  for (const [gForm, k] of Object.entries(GUARANTOR_TOKENS)) {
+    const g = store.listDeals().find((d) => d[k] === token);
+    if (g) return { deal: g, formType: gForm };
+  }
+  return { deal: null };
 }
 
 /* ----------------------------- public API -------------------------------- */
@@ -250,7 +271,8 @@ async function submitApplication(req, res) {
     ok: true,
     confirmation: appRecord.id.slice(0, 8).toUpperCase(),
     statusUrl: PUBLIC_URL + '/status?t=' + appRecord.uploadToken,
-    coApplicantUrl: PUBLIC_URL + '/apply?d=' + (formType === 'guarantor' && deal.guarantorToken ? deal.guarantorToken : deal.token),
+    // A guarantor's "share this link" goes to the same guarantor form.
+    coApplicantUrl: (GUARANTOR_TOKENS[formType] && guarantorLink(deal, formType)) || PUBLIC_URL + '/apply?d=' + deal.token,
     creditScreeningUrl: CONFIG.creditScreeningUrl,
   });
 }
@@ -469,7 +491,10 @@ app.post('/api/email', rateLimit(60, 3600e3), async (req, res) => {
   if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(String(to || '').trim())) return res.status(400).json({ error: 'Enter a valid email address.' });
   if (!subject || !text) return res.status(400).json({ error: 'Subject and message are required.' });
   try {
-    const attachments = attachGuarantor ? [{ filename: 'Guarantor Form.pdf', path: path.join(__dirname, 'public', 'forms', 'guarantor-form.pdf') }] : undefined;
+    // attachGuarantor: true for the general Guarantor Form, 'hamilton' for Hamilton's.
+    const attachments = !attachGuarantor ? undefined : attachGuarantor === 'hamilton'
+      ? [{ filename: 'Hamilton Guarantor Form.pdf', path: path.join(__dirname, 'public', 'forms', 'hamilton-guarantor-form.pdf') }]
+      : [{ filename: 'Guarantor Form.pdf', path: path.join(__dirname, 'public', 'forms', 'guarantor-form.pdf') }];
     await notify.sendAs(req.agent, { to: String(to).trim(), subject: String(subject).slice(0, 200), text: String(text).slice(0, 10000), attachments });
   } catch (e) {
     console.error('[email]', e.message);
@@ -496,8 +521,7 @@ app.post('/api/deals', (req, res) => {
 app.get('/api/deals/:id', (req, res) => {
   const deal = store.getDeal(req.params.id);
   if (!deal) return res.status(404).json({ error: 'Not found.' });
-  // Deals created before guarantor links existed get one now.
-  if (!deal.guarantorToken && takesGuarantors(deal.formType)) { deal.guarantorToken = store.id(12); store.saveDeal(deal); }
+  if (ensureGuarantorTokens(deal)) store.saveDeal(deal);
   const out = dealSummary(deal);
   out.activity = deal.activity || [];
   out.applicants = store.appsForDeal(deal).map((a) => ({

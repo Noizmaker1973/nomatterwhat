@@ -121,6 +121,7 @@
     applicantName: applicantName(),
     property: deal && deal.property ? [deal.property.address, deal.property.unit && 'Unit ' + deal.property.unit, deal.property.city].filter(Boolean).join(', ') : '',
     agent: deal && deal.agent,
+    pdf: form.guarantorPdf,
   });
 
   function renderWelcome() {
@@ -135,7 +136,7 @@
         ${checklist()}
         <p class="small muted" style="margin-top:12px">Takes about ${form.minutes} minutes. You can take a photo of documents with your phone when you get to that step.</p>
         <div class="nav-row"><a class="btn secondary" href="/">Choose a different application</a><button class="btn" id="start">Start application</button></div>
-      </div>` + (form.isGuarantor || form.noGuarantor ? '' : DRGuarantor.html());
+      </div>` + (form.isGuarantor || form.noGuarantor ? '' : DRGuarantor.html(form.guarantorPdf));
     DRGuarantor.bind($app, guarantorContext);
     document.getElementById('start').onclick = () => go(0);
   }
@@ -401,7 +402,7 @@
         <p style="margin-top:12px"><a href="${esc(res.statusUrl)}">Open my upload page</a></p></div>
       ${form.isGuarantor ? '' : `<div class="card"><h2>Applying with roommates?</h2>
         <p class="muted">${form.separateAdults ? 'Each adult needs to file their own application. ' : ''}Share this link so co-applicants are added to the same apartment application.</p>
-        <div class="copy-row"><input class="input" readonly value="${esc(res.coApplicantUrl)}" id="co-url"><button class="btn secondary" data-copy="co-url">Copy</button></div></div>` + (form.noGuarantor ? '' : DRGuarantor.html())}`;
+        <div class="copy-row"><input class="input" readonly value="${esc(res.coApplicantUrl)}" id="co-url"><button class="btn secondary" data-copy="co-url">Copy</button></div></div>` + (form.noGuarantor ? '' : DRGuarantor.html(form.guarantorPdf))}`;
     DRGuarantor.bind($app, guarantorContext);
     $app.querySelectorAll('[data-copy]').forEach((b) => b.onclick = () => {
       const input = document.getElementById(b.dataset.copy);

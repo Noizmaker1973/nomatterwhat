@@ -75,7 +75,7 @@
       <div class="fld"><h3 style="margin:0">Send email</h3><span class="small muted">From ${esc(me.name)} | Dibiasio Realty · replies go to ${esc(me.email)}</span></div>
       <div class="fld"><label class="lbl" for="em-to">To</label><input id="em-to" type="email" required value="${esc(to)}" placeholder="applicant@example.com"></div>
       <div class="fld"><label class="lbl" for="em-subject">Subject</label><input id="em-subject" required value="${esc(subject)}"></div>
-      ${attachGuarantor ? '<div class="fld small">📎 Guarantor form (PDF) will be attached</div>' : ''}
+      ${attachGuarantor ? '<div class="fld small">📎 ' + (attachGuarantor === 'hamilton' ? 'Hamilton Guarantor Form' : 'Guarantor form') + ' (PDF) will be attached</div>' : ''}
       <div class="fld"><label class="lbl" for="em-text">Message</label><textarea id="em-text" required style="min-height:160px">${esc(text)}</textarea></div>
       <div class="fld"><div id="em-err" class="notice bad hidden"></div><div class="nav-row" style="margin-top:0"><button type="button" class="btn secondary" data-cancel>Cancel</button><button class="btn">Send</button></div></div>
     </form>`;
@@ -210,10 +210,10 @@
         ${rows.map((d) => {
           const form = FORMS[d.formType];
           const missing = d.applicants.reduce((n, a) => n + missingDocs(FORMS[a.formType] || form, a).length, 0);
-          const guarantors = d.applicants.filter((a) => a.formType === 'guarantor' && d.formType !== 'guarantor').length;
+          const guarantors = d.applicants.filter((a) => isGuarantorApp(d, a)).length;
           return `<tr data-id="${d.id}">
             <td data-l="Property"><b>${esc(propertyLine(d.sheet) || 'No property yet')}</b>${d.sheet.rent ? '<br><span class="muted small">' + money(d.sheet.rent) + '/mo</span>' : ''}${d.notes.length ? '<span class="note-snippet" title="' + esc(d.notes[0].text.slice(0, 200)) + '">📝 ' + esc(d.notes[0].text) + '</span>' : ''}</td>
-            <td data-l="Applicants">${d.applicants.length ? d.applicants.map((a) => esc(a.name) + (a.formType === 'guarantor' && d.formType !== 'guarantor' ? ' <span class="muted small">(guarantor)</span>' : '')).join('<br>') : '<span class="muted">Waiting for applicant</span>'}</td>
+            <td data-l="Applicants">${d.applicants.length ? d.applicants.map((a) => esc(a.name) + (isGuarantorApp(d, a) ? ' <span class="muted small">(guarantor)</span>' : '')).join('<br>') : '<span class="muted">Waiting for applicant</span>'}</td>
             <td data-l="Application">${esc(form.short)}${guarantors ? '<br><span class="muted small">+ ' + guarantors + ' guarantor' + (guarantors > 1 ? 's' : '') + '</span>' : ''}</td>
             <td data-l="Docs">${!d.applicants.length ? '—' : missing ? '<span class="pill warn">' + missing + ' missing</span>' : '<span class="pill ok">Complete</span>'}</td>
             <td data-l="Status">${pill(d.status)}${d.applicants.some((a) => a.reopened) ? ' <span class="pill warn" title="Waiting for the applicant to update their application">Sent back</span>' : ''}</td>
@@ -259,21 +259,40 @@
 
   function linkMessage(deal, extra) {
     const where = propertyLine(deal.sheet);
-    if (deal.formType === 'guarantor') return guarantorLinkMessage(deal, deal.link);
+    if (FORMS[deal.formType].isGuarantor) return guarantorLinkMessage(deal, deal.link, deal.formType);
     return 'Hi! Here is your rental application' + (where ? ' for ' + where : '') + ' with Dibiasio Realty. Fill it out, sign, and upload your ID and pay stubs here: ' + deal.link + (extra ? '\n\n' + extra : '') + ' — ' + me.name;
   }
 
-  const guarantorLinkMessage = (deal, link) => {
-    const where = propertyLine(deal.sheet);
-    return 'Hi! Thank you for agreeing to be a guarantor' + (where ? ' for the apartment at ' + where : '') + '. Please fill out the guarantor application, sign it, and upload your ID and proof of income here: ' + link + ' — ' + me.name;
+  /* ----------------------------- guarantors ----------------------------- */
+  // Two guarantor forms: the general one, and The Hamilton Company's own. Each
+  // deal has an online link for both; a form can name the one it prefers.
+  const GUARANTOR_FORMS = [
+    { id: 'guarantor', name: 'Guarantor Form', pdf: DR.GUARANTOR_URL, attach: true, linkKey: 'guarantorLink' },
+    { id: 'hamiltonGuarantor', name: 'Hamilton Guarantor Form', pdf: DR.HAMILTON_GUARANTOR_URL, attach: 'hamilton', linkKey: 'hamiltonGuarantorLink' },
+  ];
+  // The deal's guarantor forms, the one its application prefers first.
+  const guarantorForms = (deal) => {
+    const pref = FORMS[deal.formType].guarantorForm || 'guarantor';
+    return GUARANTOR_FORMS.slice().sort((a, b) => (b.id === pref) - (a.id === pref));
   };
-  const guarantorUrl = () => location.origin + DR.GUARANTOR_URL;
-  // With a deal's guarantor link, the guarantor applies online; the PDF stays as a paper option.
-  const guarantorNote = (uploadUrl, glink) => (glink
-    ? 'If you need a guarantor, send them this link to fill out and sign the guarantor application online: ' + glink + ' (If they prefer paper, here is the Guarantor Form: ' + guarantorUrl() + ' Upload the signed copy ' + (uploadUrl ? 'here: ' + uploadUrl : 'with your application') + '.)'
-    : 'If you need a guarantor, here is the Guarantor Form: ' + guarantorUrl() + ' Your guarantor fills it out and signs it. Then upload it ' + (uploadUrl ? 'here: ' + uploadUrl : 'with your application') + ' or reply with a copy.');
-  const guarantorMessage = (name, uploadUrl, glink) => 'Hi' + (name ? ' ' + name : '') + ', ' + guarantorNote(uploadUrl, glink) + ' — ' + me.name;
-  const linkSubject = (deal) => (deal.formType === 'guarantor' ? 'Guarantor application' : 'Your rental application');
+  const isGuarantorApp = (deal, a) => !!(FORMS[a.formType] || {}).isGuarantor && !FORMS[deal.formType].isGuarantor;
+  const guarantorLinkMessage = (deal, link, gFormId) => {
+    const where = propertyLine(deal.sheet);
+    const g = GUARANTOR_FORMS.find((x) => x.id === gFormId) || GUARANTOR_FORMS[0];
+    return 'Hi! Thank you for agreeing to be a guarantor' + (where ? ' for the apartment at ' + where : '') + '. Please fill out the ' + g.name + ' online, sign it, and upload your ID and proof of income here: ' + link +
+      (g.id === 'hamiltonGuarantor' ? '\n\nThe Hamilton Company requires your signature to be notarized, so I\'ll send you the completed form to sign in front of a notary.' : '') + ' — ' + me.name;
+  };
+  const pdfUrl = (g) => location.origin + g.pdf;
+  // With the deal's guarantor link, the guarantor applies online; the PDF stays as a paper option.
+  const guarantorNote = (deal, uploadUrl) => {
+    const g = guarantorForms(deal)[0];
+    const glink = deal[g.linkKey];
+    return glink
+      ? 'If you need a guarantor, send them this link to fill out and sign the ' + g.name + ' online: ' + glink + ' (If they prefer paper, here is the form: ' + pdfUrl(g) + ' Upload the signed copy ' + (uploadUrl ? 'here: ' + uploadUrl : 'with your application') + '.)'
+      : 'If you need a guarantor, here is the ' + g.name + ': ' + pdfUrl(g) + ' Your guarantor fills it out and signs it. Then upload it ' + (uploadUrl ? 'here: ' + uploadUrl : 'with your application') + ' or reply with a copy.';
+  };
+  const guarantorMessage = (deal, name, uploadUrl) => 'Hi' + (name ? ' ' + name : '') + ', ' + guarantorNote(deal, uploadUrl) + ' — ' + me.name;
+  const linkSubject = (deal) => (FORMS[deal.formType].isGuarantor ? FORMS[deal.formType].title : 'Your rental application');
 
   function renderLinkCreated(deal) {
     let msg = linkMessage(deal);
@@ -288,16 +307,16 @@
         <button class="btn secondary" id="cpm">Copy message</button>
         <a class="btn ghost" href="#deal/${deal.id}">Open deal →</a>
       </div>
-      ${deal.formType === 'guarantor' || FORMS[deal.formType].noGuarantor ? '' : '<label class="small" style="display:block;margin-top:14px"><input type="checkbox" id="with-guarantor"> Include the guarantor link (if they\'ll need a guarantor)</label>'}
+      ${FORMS[deal.formType].isGuarantor || FORMS[deal.formType].noGuarantor ? '' : '<label class="small" style="display:block;margin-top:14px"><input type="checkbox" id="with-guarantor"> Include the guarantor link (if they\'ll need a guarantor)</label>'}
       </div>`;
     const withGuarantor = document.getElementById('with-guarantor') || { checked: false };
     withGuarantor.onchange = () => {
-      msg = linkMessage(deal, withGuarantor.checked ? guarantorNote('', deal.guarantorLink) : '');
+      msg = linkMessage(deal, withGuarantor.checked ? guarantorNote(deal, '') : '');
       document.getElementById('sms').href = smsLink(msg);
     };
     document.getElementById('cp').onclick = () => copy(deal.link);
     document.getElementById('cpm').onclick = () => copy(msg, 'Message');
-    document.getElementById('em').onclick = () => emailCompose({ subject: linkSubject(deal), text: msg, dealId: deal.id, attachGuarantor: withGuarantor.checked });
+    document.getElementById('em').onclick = () => emailCompose({ subject: linkSubject(deal), text: msg, dealId: deal.id, attachGuarantor: withGuarantor.checked && guarantorForms(deal)[0].attach });
   }
 
   /* -------------------------------- deal -------------------------------- */
@@ -353,11 +372,13 @@
           <div class="card"><h3>${form.isGuarantor ? 'Guarantor link' : 'Applicant link'}</h3><p class="muted small">${form.isGuarantor ? 'Send to the guarantor. Everyone who fills it out is added here.' : 'Send to co-applicants — everyone who applies with it is added here.'}</p>
             <div class="copy-row"><input class="input" readonly value="${esc(deal.link)}"><button class="btn secondary small" id="cp-link">Copy</button></div>
             <div class="chips" style="margin-top:10px"><a class="btn chip" href="${esc(smsLink(linkMessage(deal)))}">💬 Text</a><button class="btn chip" id="em-link">✉ Email</button></div>
-            ${deal.guarantorLink && !form.isGuarantor ? `<h3 style="margin-top:18px">Guarantor link</h3><p class="muted small">For a parent or relative guaranteeing the lease. They fill out the guarantor form online, sign it and upload their ID and income, and it's added to this deal.</p>
-            <div class="copy-row"><input class="input" readonly value="${esc(deal.guarantorLink)}"><button class="btn secondary small" id="cp-glink">Copy</button></div>
-            <div class="chips" style="margin-top:10px"><a class="btn chip" href="${esc(smsLink(guarantorLinkMessage(deal, deal.guarantorLink)))}">💬 Text</a><button class="btn chip" id="em-glink">✉ Email</button></div>` : ''}
-            ${form.noGuarantor ? '' : `<h3 style="margin-top:18px">Paper guarantor form</h3><p class="muted small">The blank PDF, if a guarantor would rather print and sign it.</p>
-            <div class="chips"><a class="btn chip" href="${esc(DR.GUARANTOR_URL)}" target="_blank">View</a><button class="btn chip" id="em-guar">✉ Email form</button><button class="btn chip" id="cp-guar">⧉ Copy link</button></div>`}
+            ${form.noGuarantor || form.isGuarantor ? '' : guarantorForms(deal).map((g, i) => `<div class="guarantor-option" data-gform="${g.id}">
+              <h3 style="margin-top:18px">${esc(g.name)}${i === 0 && form.guarantorForm ? ' <span class="pill">for ' + esc(form.short) + '</span>' : ''}</h3>
+              <p class="muted small">${g.id === 'hamiltonGuarantor' ? 'Hamilton\'s own form, for recent graduates (within a year) with a U.S.-based guarantor earning 4× the rent. Hamilton requires a notarized signature.' : 'For a parent or relative guaranteeing the lease.'} They fill it out online, sign and upload their ID and income, and it's added to this deal.</p>
+              ${deal[g.linkKey] ? `<div class="copy-row"><input class="input" readonly value="${esc(deal[g.linkKey])}"><button class="btn secondary small" data-g-copy>Copy</button></div>
+              <div class="chips" style="margin-top:10px"><a class="btn chip" href="${esc(smsLink(guarantorLinkMessage(deal, deal[g.linkKey], g.id)))}">💬 Text</a><button class="btn chip" data-g-email>✉ Email</button></div>` : ''}
+              <div class="chips" style="margin-top:8px"><span class="small muted" style="align-self:center">Paper PDF:</span><a class="btn chip" href="${esc(g.pdf)}" target="_blank">View</a><button class="btn chip" data-g-pdf-email>✉ Email PDF</button><button class="btn chip" data-g-pdf-copy>⧉ Copy PDF link</button></div>
+            </div>`).join('')}
           </div>
           <div class="card"><h3>Activity</h3><ul class="activity">${(deal.activity || []).map((a) => '<li><time>' + new Date(a.at).toLocaleString() + ' · ' + esc(a.who) + '</time>' + esc(a.text) + '</li>').join('') || '<li class="muted">Nothing yet.</li>'}</ul></div>
           ${me.role === 'admin' ? '<div class="card"><h3>Delete</h3><p class="muted small">Permanently deletes this deal, its applications and documents.</p><button class="btn danger small" id="del">Delete deal</button></div>' : ''}
@@ -380,14 +401,16 @@
     document.getElementById('assign').onchange = async (e) => { await api('/api/deals/' + id, { method: 'PUT', body: { agentId: e.target.value } }); toast('Agent updated'); renderDeal(id); };
     document.getElementById('cp-link').onclick = () => copy(deal.link);
     document.getElementById('em-link').onclick = () => emailCompose({ subject: linkSubject(deal), text: linkMessage(deal), dealId: deal.id });
-    const emGuar = document.getElementById('em-guar') || {};
-    emGuar.onclick = () => emailCompose({ subject: 'Guarantor form for your rental application', text: guarantorMessage('', deal.link, deal.guarantorLink), dealId: deal.id, attachGuarantor: true });
-    const cpGuar = document.getElementById('cp-guar') || {};
-    cpGuar.onclick = () => copy(guarantorUrl(), 'Guarantor form link');
-    const cpg = document.getElementById('cp-glink');
-    if (cpg) cpg.onclick = () => copy(deal.guarantorLink, 'Guarantor link');
-    const emg = document.getElementById('em-glink');
-    if (emg) emg.onclick = () => emailCompose({ subject: 'Guarantor application' + (propertyLine(deal.sheet) ? ' – ' + propertyLine(deal.sheet) : ''), text: guarantorLinkMessage(deal, deal.guarantorLink), dealId: deal.id });
+    document.querySelectorAll('[data-gform]').forEach((box) => {
+      const g = GUARANTOR_FORMS.find((x) => x.id === box.dataset.gform);
+      const link = deal[g.linkKey];
+      const on = (sel, fn) => { const el = box.querySelector(sel); if (el) el.onclick = fn; };
+      on('[data-g-copy]', () => copy(link, g.name + ' link'));
+      on('[data-g-email]', () => emailCompose({ subject: g.name + (propertyLine(deal.sheet) ? ' – ' + propertyLine(deal.sheet) : ''), text: guarantorLinkMessage(deal, link, g.id), dealId: deal.id }));
+      on('[data-g-pdf-copy]', () => copy(pdfUrl(g), g.name + ' PDF link'));
+      on('[data-g-pdf-email]', () => emailCompose({ subject: g.name + ' for your rental application',
+        text: 'Hi, here is the ' + g.name + ': ' + pdfUrl(g) + ' Your guarantor fills it out and signs it. Then upload it here: ' + deal.link + ' or reply with a copy. — ' + me.name, dealId: deal.id, attachGuarantor: g.attach }));
+    });
     const del = document.getElementById('del');
     if (del) del.onclick = async () => {
       if (!confirm('Permanently delete this deal and all of its applications and documents?')) return;
@@ -518,7 +541,7 @@
         } catch (e) { box.checked = !box.checked; toast(e.message); }
       });
       const eg = q('[data-email-guar]');
-      if (eg) eg.onclick = () => emailCompose({ to: a.email, subject: 'Guarantor form for your rental application', text: guarantorMessage(firstName(a), a.statusUrl, deal.guarantorLink), dealId: deal.id, attachGuarantor: true });
+      if (eg) eg.onclick = () => emailCompose({ to: a.email, subject: guarantorForms(deal)[0].name + ' for your rental application', text: guarantorMessage(deal, firstName(a), a.statusUrl), dealId: deal.id, attachGuarantor: guarantorForms(deal)[0].attach });
       const ea = q('[data-email-app]');
       if (ea) ea.onclick = () => emailCompose({ to: a.email, subject: 'Your rental application' + (propertyLine(deal.sheet) ? ' – ' + propertyLine(deal.sheet) : ''), text: 'Hi ' + firstName(a) + ',\n\n\n\n' + me.name + '\nDibiasio Realty' + (me.phone ? '\n' + me.phone : ''), dealId: deal.id });
       const rb = q('[data-reopen]');

@@ -393,6 +393,42 @@ test('guarantor link adds a guarantor application to the same deal', async () =>
   assert.equal((await call('/api/apps/' + g.id + '/eviction', { method: 'PUT', json: { status: 'No records found' } })).status, 200);
 });
 
+test('Hamilton Guarantor Form: its own link on every deal, filled onto Hamilton\'s PDF', async () => {
+  const { FORMS } = require('../public/js/forms');
+  assert.equal(FORMS.hamilton.guarantorForm, 'hamiltonGuarantor');
+  const deal = (await call('/api/deals', { method: 'POST', json: { formType: 'hamilton', sheet: { address: '9 Elm St', unit: '2', city: 'Allston', rent: '2500' } } })).body;
+  assert.match(deal.hamiltonGuarantorLink, /\/apply\?d=/);
+  assert.match(deal.guarantorLink, /\/apply\?d=/, 'the general Guarantor Form is still offered');
+  assert.notEqual(deal.hamiltonGuarantorLink, deal.guarantorLink);
+  const token = new URL(deal.hamiltonGuarantorLink).searchParams.get('d');
+  assert.equal((await call('/api/public/deal/' + token, { auth: false })).body.formType, 'hamiltonGuarantor');
+  const answers = {
+    firstName: 'Maria', lastName: 'Rivera', middleInitial: 'C', dob: '1965-03-02', ssn: '222-33-4444', homePhone: '(508) 555-0144', email: 'maria@example.com',
+    curStreet: '14 Elm Road', curCity: 'Framingham', curState: 'MA', curZip: '01701', curOwnRent: 'Own',
+    tenantName: 'Jordan Rivera', relationship: 'Mother', employer: 'Framingham Public Schools', salary: '120000', salaryPer: 'per year',
+  };
+  const sig = { typedName: 'Maria C Rivera', image: 'data:image/png;base64,iVBORw0KGgo=' }, consents = { terms: true, credit: true, esign: true };
+  const missing = await submit({ dealToken: token, answers: { ...answers, curOwnRent: '' }, signature: sig, consents });
+  assert.equal(missing.status, 400, 'own/rent is required');
+  const sub = await submit({ dealToken: token, answers, signature: sig, consents });
+  assert.equal(sub.status, 200, JSON.stringify(sub.body));
+  assert.equal(sub.body.coApplicantUrl, deal.hamiltonGuarantorLink, 'a second guarantor gets the same form');
+  const g = (await call('/api/deals/' + deal.id)).body.applicants.find((a) => a.formType === 'hamiltonGuarantor');
+  assert.equal(g.name, 'Maria C Rivera');
+  assert.equal(g.monthlyIncome, 10000);
+  assert.equal(g.application.answers.aptAddress, '9 Elm St, Unit 2, Allston');
+  const pdf = await call('/api/apps/' + g.id + '/original.pdf');
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.body.subarray(0, 4).toString(), '%PDF');
+  assert.equal((await call('/api/deals/' + deal.id + '/package.pdf')).status, 200);
+  // A standalone Hamilton guarantor link, and no guarantor links on The Fairways.
+  const solo = (await call('/api/deals', { method: 'POST', json: { formType: 'hamiltonGuarantor' } })).body;
+  assert.equal(solo.hamiltonGuarantorLink, solo.link);
+  const fw = (await call('/api/deals', { method: 'POST', json: { formType: 'fairways' } })).body;
+  assert.equal(fw.hamiltonGuarantorLink, '');
+  assert.equal(fw.guarantorLink, '');
+});
+
 test('a guarantor-only link works like any other application link', async () => {
   const deal = (await call('/api/deals', { method: 'POST', json: { formType: 'guarantor', sheet: { address: '8 Main Street', city: 'Marlboro' } } })).body;
   assert.equal(deal.guarantorLink, deal.link);
